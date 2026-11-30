@@ -1,0 +1,323 @@
+// Único ponto de contato com a API FastAPI: tipos das respostas e funções de chamada.
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+// ---------- tipos ----------
+
+export type ResumeRead = {
+  id: number;
+  name: string;
+  filename: string | null;
+  created_at: string;
+  word_count: number;
+  preview: string;
+};
+
+export type Resume = {
+  id: number;
+  name: string;
+  filename: string | null;
+  text: string;
+  created_at: string;
+};
+
+export type JobSource = "manual" | "url" | "linkedin";
+
+export type Job = {
+  id: number;
+  title: string;
+  company: string | null;
+  location: string | null;
+  url: string | null;
+  description: string;
+  source: JobSource;
+  posted_at: string | null;
+  best_resume_id: number | null;
+  best_score: number | null;
+  created_at: string;
+};
+
+export type JobListItem = {
+  id: number;
+  title: string;
+  company: string | null;
+  location: string | null;
+  url: string | null;
+  source: JobSource;
+  posted_at: string | null;
+  best_resume_id: number | null;
+  best_resume_name: string | null;
+  best_score: number | null;
+  applied: boolean;
+  created_at: string;
+};
+
+export type ComponentKey = "skills" | "keywords" | "similarity" | "sections" | "format";
+export type VerdictLevel = "excelente" | "bom" | "medio" | "baixo";
+export type Priority = "alta" | "média" | "baixa";
+
+export type Skill = { name: string; category: string };
+
+export type Suggestion = { section: string; priority: Priority; message: string };
+
+export type AnalysisDetails = {
+  score: number;
+  verdict: { level: VerdictLevel; label: string };
+  components: Partial<Record<ComponentKey, number>>;
+  weights: Partial<Record<ComponentKey, number>>;
+  skills: { matched: Skill[]; missing: Skill[]; extra_in_resume: string[] };
+  keywords: { matched: string[]; missing: string[] };
+  similarity_raw: number;
+  sections: Record<string, boolean>;
+  format: {
+    email: boolean;
+    phone: boolean;
+    linkedin: boolean;
+    word_count: number;
+    quantified_results: number;
+  };
+  experience: { required_years: number | null; resume_years: number | null };
+  title_in_resume: boolean;
+  suggestions: Suggestion[];
+};
+
+export type AnalysisRead = {
+  id: number;
+  resume_id: number;
+  resume_name: string;
+  score: number;
+  details: AnalysisDetails;
+  ai_review: unknown;
+};
+
+export type JobDetail = {
+  job: Job;
+  analyses: AnalysisRead[];
+  recommended_resume_id: number | null;
+};
+
+export type JobSearchPeriod = "24h" | "7d" | "30d";
+
+export type JobSearchInput = {
+  term: string;
+  location: string;
+  period: JobSearchPeriod;
+  remote: boolean;
+  limit: number;
+};
+
+export type JobSearchResult = {
+  found: number;
+  created: number;
+  already_saved: number;
+  jobs: JobListItem[];
+};
+
+export type JobManualInput = {
+  title: string;
+  company?: string;
+  location?: string;
+  url?: string;
+  description: string;
+};
+
+export type ApplicationStatus =
+  | "enviado"
+  | "em_analise"
+  | "entrevista"
+  | "oferta"
+  | "recusado"
+  | "sem_resposta";
+
+export type ApplicationRead = {
+  id: number;
+  company: string;
+  role: string;
+  url: string | null;
+  job_id: number | null;
+  resume_id: number | null;
+  resume_name: string | null;
+  applied_at: string;
+  status: ApplicationStatus;
+  channel: string;
+  score: number | null;
+  notes: string | null;
+  updated_at: string;
+};
+
+export type ApplicationInput = {
+  job_id?: number;
+  resume_id?: number;
+  company?: string;
+  role?: string;
+  url?: string;
+  applied_at?: string;
+  status?: ApplicationStatus;
+  channel?: string;
+  notes?: string;
+};
+
+export type ApplicationUpdate = Partial<
+  Pick<
+    ApplicationRead,
+    "resume_id" | "company" | "role" | "url" | "applied_at" | "status" | "channel" | "notes"
+  >
+>;
+
+export type ApplicationFilters = {
+  status?: ApplicationStatus;
+  resumeId?: number;
+  q?: string;
+};
+
+export type CountItem = { key: string; count: number };
+
+export type Dashboard = {
+  total_resumes: number;
+  total_jobs: number;
+  total_applications: number;
+  sent_last_7_days: number;
+  average_score: number | null;
+  response_rate: number;
+  interview_rate: number;
+  by_status: CountItem[];
+  by_month: CountItem[];
+  by_channel: CountItem[];
+  by_resume: { resume_id: number | null; name: string; sent: number; interviews: number }[];
+  top_missing_skills: { name: string; category: string; jobs: number }[];
+  best_unapplied_jobs: JobListItem[];
+};
+
+// ---------- erros ----------
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+type ValidationIssue = { msg?: string; loc?: (string | number)[] };
+
+function detailToMessage(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const messages = (detail as ValidationIssue[])
+      .map((issue) => {
+        const field = issue.loc?.filter((part) => part !== "body").join(".");
+        return field ? `${field}: ${issue.msg}` : issue.msg;
+      })
+      .filter(Boolean);
+    return messages.length ? messages.join(" · ") : null;
+  }
+  return null;
+}
+
+async function readError(response: Response): Promise<ApiError> {
+  let message = `Erro ${response.status} ao falar com a API.`;
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === "object" && "detail" in body) {
+      message = detailToMessage(body.detail) ?? message;
+    }
+  } catch {
+    // resposta sem JSON: fica a mensagem genérica
+  }
+  return new ApiError(message, response.status);
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return "Algo deu errado. Tente de novo.";
+}
+
+// ---------- requisição base ----------
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, init);
+  } catch {
+    throw new ApiError(
+      `Não foi possível conectar à API em ${API_URL}. O back-end está rodando?`,
+      0,
+    );
+  }
+  if (!response.ok) throw await readError(response);
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+function sendJson<T>(method: "POST" | "PATCH", path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+// ---------- currículos ----------
+
+export const listResumes = () => request<ResumeRead[]>("/resumes");
+
+export const getResume = (id: number) => request<Resume>(`/resumes/${id}`);
+
+export function uploadResume(file: File, name: string): Promise<ResumeRead> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("name", name);
+  return request<ResumeRead>("/resumes", { method: "POST", body: form });
+}
+
+export const createResumeFromText = (name: string, text: string) =>
+  sendJson<ResumeRead>("POST", "/resumes/text", { name, text });
+
+export const deleteResume = (id: number) =>
+  request<void>(`/resumes/${id}`, { method: "DELETE" });
+
+// ---------- vagas ----------
+
+export const listJobs = () => request<JobListItem[]>("/jobs");
+
+export const getJob = (id: number) => request<JobDetail>(`/jobs/${id}`);
+
+export const createManualJob = (input: JobManualInput) =>
+  sendJson<JobDetail>("POST", "/jobs/manual", input);
+
+export const importJobFromUrl = (url: string) =>
+  sendJson<JobDetail>("POST", "/jobs/import-url", { url });
+
+export const searchJobs = (input: JobSearchInput) =>
+  sendJson<JobSearchResult>("POST", "/jobs/search", input);
+
+export const analyzeJob = (id: number) =>
+  request<JobDetail>(`/jobs/${id}/analyze`, { method: "POST" });
+
+export const deleteJob = (id: number) => request<void>(`/jobs/${id}`, { method: "DELETE" });
+
+// ---------- candidaturas ----------
+
+export function listApplications(filters: ApplicationFilters = {}): Promise<ApplicationRead[]> {
+  const params = new URLSearchParams();
+  if (filters.status) params.set("status", filters.status);
+  if (filters.resumeId !== undefined) params.set("resume_id", String(filters.resumeId));
+  if (filters.q?.trim()) params.set("q", filters.q.trim());
+  const query = params.toString();
+  return request<ApplicationRead[]>(`/applications${query ? `?${query}` : ""}`);
+}
+
+export const createApplication = (input: ApplicationInput) =>
+  sendJson<ApplicationRead>("POST", "/applications", input);
+
+export const updateApplication = (id: number, changes: ApplicationUpdate) =>
+  sendJson<ApplicationRead>("PATCH", `/applications/${id}`, changes);
+
+export const deleteApplication = (id: number) =>
+  request<void>(`/applications/${id}`, { method: "DELETE" });
+
+// ---------- painel ----------
+
+export const getDashboard = () => request<Dashboard>("/dashboard");

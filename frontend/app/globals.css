@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+@theme {
+  --color-main: #06050a;
+  --color-on-main: #f5f1fd;
+  --color-primary: #9777ee;
+  --color-primary-darken: #5b478f;
+  --color-secondary: #0b1c2f;
+  --color-secondary-darken: #081421;
+  --color-border: #2c2c2c;
+  --color-medium: #999999;
+  --color-low-alpha: rgb(245 241 253 / 0.035);
+
+  --color-score-high: #57e550;
+  --color-score-mid: oklch(82.8% 0.189 84.429);
+  --color-score-low: oklch(70.4% 0.191 22.216);
+
+  --ease-reveal: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --animate-splash-out: splash-out 0.5s var(--ease-reveal) 0.9s forwards;
+  --animate-rise: rise 0.55s var(--ease-reveal) calc(var(--i, 0) * 50ms) both;
+  --animate-pop: pop 0.35s var(--ease-pop) calc(var(--i, 0) * 40ms) both;
+  --animate-shine: shine 0.7s var(--ease-reveal);
+  --animate-radar: radar 1.6s linear infinite;
+  --animate-blink: blink 1.6s ease-in-out infinite;
+  --animate-toast-in: toast-in 0.4s var(--ease-reveal) both;
+  --animate-toast-out: toast-out 0.3s var(--ease-reveal) both;
+
+  @keyframes splash-out {
+    to {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+
+  /* `to` explícito: os itens começam com opacity-0 e precisam terminar visíveis */
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 14px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
+  @keyframes pop {
+    from {
+      opacity: 0;
+      scale: 0.6;
+    }
+    70% {
+      scale: 1.06;
+    }
+  }
+
+  @keyframes shine {
+    from {
+      translate: -100% 0;
+    }
+    to {
+      translate: 400% 0;
+    }
+  }
+
+  @keyframes radar {
+    from {
+      translate: -100% 0;
+    }
+    to {
+      translate: 400% 0;
+    }
+  }
+
+  @keyframes blink {
+    50% {
+      opacity: 0.25;
+    }
+  }
+
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      translate: 110% 0;
+    }
+  }
+
+  @keyframes toast-out {
+    to {
+      opacity: 0;
+      translate: 110% 0;
+    }
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bebas), Impact, "Arial Narrow", sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  ::selection {
+    background-color: var(--color-primary);
+    color: var(--color-main);
+  }
+}
+
+/* Transição entre páginas (React <ViewTransition> em app/template.tsx) */
+@keyframes page-out {
+  to {
+    opacity: 0;
+    translate: 0 18px;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: 0 28px;
+  }
+}
+
+::view-transition-old(.page-exit) {
+  animation: page-out 180ms var(--ease-reveal) both;
+}
+
+::view-transition-new(.page-enter) {
+  animation: page-in 450ms var(--ease-reveal) 120ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
