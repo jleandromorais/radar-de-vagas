@@ -1,0 +1,19 @@
+# Python
+backend/.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Dados e segredos (nunca publicar currículo real nem chaves)
+backend/.env
+backend/data/*.db
+*.db
+
+# Front-end
+frontend/node_modules/
+frontend/.next/
+frontend/.env.local
+frontend/next-env.d.ts
+
+# Referência visual salva localmente (conteúdo de terceiros, não versionar)
+Aikah*
