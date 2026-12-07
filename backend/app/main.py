@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 load_dotenv()
 
 from app.database import init_db  # noqa: E402
-from app.routers import applications, dashboard, jobs, resumes  # noqa: E402
+from app.routers import applications, dashboard, jobs, linkedin, resumes  # noqa: E402
 
 
 @asynccontextmanager
@@ -35,6 +35,7 @@ app.include_router(resumes.router)
 app.include_router(jobs.router)
 app.include_router(applications.router)
 app.include_router(dashboard.router)
+app.include_router(linkedin.router)
 
 
 @app.get("/health", tags=["Sistema"])

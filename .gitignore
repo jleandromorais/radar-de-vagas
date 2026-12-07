@@ -7,6 +7,7 @@ __pycache__/
 # Dados e segredos (nunca publicar currículo real nem chaves)
 backend/.env
 backend/data/*.db
+backend/data/linkedin_profile/
 *.db
 
 # Front-end

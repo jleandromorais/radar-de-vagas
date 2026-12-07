@@ -298,6 +298,18 @@ export const analyzeJob = (id: number) =>
 
 export const deleteJob = (id: number) => request<void>(`/jobs/${id}`, { method: "DELETE" });
 
+// ---------- conta do LinkedIn ----------
+
+export type LinkedInConnection = "desconectado" | "conectando" | "conectado";
+
+export type LinkedInStatus = { status: LinkedInConnection; last_error: string | null };
+
+export const getLinkedInStatus = () => request<LinkedInStatus>("/linkedin/status");
+
+export const connectLinkedIn = () => request<LinkedInStatus>("/linkedin/connect", { method: "POST" });
+
+export const disconnectLinkedIn = () => request<void>("/linkedin/session", { method: "DELETE" });
+
 // ---------- candidaturas ----------
 
 export function listApplications(filters: ApplicationFilters = {}): Promise<ApplicationRead[]> {

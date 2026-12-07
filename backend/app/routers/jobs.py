@@ -22,6 +22,7 @@ from app.services.linkedin import (
     canonical_url,
     job_id_from_url,
 )
+from app.services.linkedin_browser import LinkedInBrowserClient, LinkedInLoginRequired, session
 from app.services.matching import analyze_job, delete_analyses
 from app.services.queries import applied_job_ids, job_list_item, resume_names
 
@@ -30,8 +31,9 @@ router = APIRouter(prefix="/jobs", tags=["Vagas"])
 MIN_DESCRIPTION = 50
 
 
-def get_linkedin_client() -> LinkedInClient:
-    return LinkedInClient()
+def get_linkedin_client() -> LinkedInClient | LinkedInBrowserClient:
+    """Com a conta conectada, busca logado no Chrome; senão, usa as páginas públicas."""
+    return LinkedInBrowserClient() if session.status == "conectado" else LinkedInClient()
 
 
 # ---------- auxiliares ----------
@@ -81,7 +83,12 @@ def _from_linkedin(item: LinkedInJob, source: str) -> Job:
 
 
 def _linkedin_http_error(exc: LinkedInError) -> HTTPException:
-    code = status.HTTP_429_TOO_MANY_REQUESTS if isinstance(exc, LinkedInBlocked) else status.HTTP_502_BAD_GATEWAY
+    if isinstance(exc, LinkedInLoginRequired):
+        code = status.HTTP_401_UNAUTHORIZED
+    elif isinstance(exc, LinkedInBlocked):
+        code = status.HTTP_429_TOO_MANY_REQUESTS
+    else:
+        code = status.HTTP_502_BAD_GATEWAY
     return HTTPException(code, str(exc))
 
 

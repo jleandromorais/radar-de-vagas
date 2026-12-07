@@ -15,11 +15,17 @@ import {
   errorMessage,
   importJobFromUrl,
   searchJobs,
+  getLinkedInStatus,
   type JobDetail,
   type JobSearchPeriod,
 } from "@/lib/api";
+import { useResource } from "@/lib/useResource";
+import { LinkedInConnect } from "./LinkedInConnect";
 
 type Mode = "linkedin" | "link" | "colar";
+
+const MAX_PUBLIC = 25;
+const MAX_LOGGED = 15; // com a conta logada, poucas vagas por busca protegem o perfil
 
 const PASTE_TIP = "Dica: abra a vaga no navegador, copie a descrição e use a aba “Colar descrição”.";
 
@@ -50,17 +56,26 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
   const [location, setLocation] = useState("Brasil");
   const [period, setPeriod] = useState<JobSearchPeriod>("7d");
   const [remote, setRemote] = useState(false);
-  const [limit, setLimit] = useState(15);
+  const [limit, setLimit] = useState(10);
+  const linkedin = useResource(getLinkedInStatus);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const toast = useToast();
+  const connected = linkedin.data?.status === "conectado";
+  const maxLimit = connected ? MAX_LOGGED : MAX_PUBLIC;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const result = await searchJobs({ term: term.trim(), location: location.trim(), period, remote, limit });
+      const result = await searchJobs({
+        term: term.trim(),
+        location: location.trim(),
+        period,
+        remote,
+        limit: Math.min(limit, maxLimit),
+      });
       toast(
         "success",
         `Encontradas ${result.found} · novas ${result.created} · já salvas ${result.already_saved}.`,
@@ -75,6 +90,7 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <LinkedInConnect resource={linkedin} />
       <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         <Field label="Cargo ou termo" required className="sm:col-span-2 lg:col-span-2">
           <Input required minLength={2} value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Analista de dados" />
@@ -93,9 +109,9 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
           <Input
             type="number"
             min={1}
-            max={25}
+            max={maxLimit}
             value={limit}
-            onChange={(e) => setLimit(Math.min(25, Math.max(1, Number(e.target.value) || 1)))}
+            onChange={(e) => setLimit(Math.min(maxLimit, Math.max(1, Number(e.target.value) || 1)))}
           />
         </Field>
       </fieldset>
@@ -108,7 +124,11 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
       {busy && (
         <RadarLoader
           label="Buscando no LinkedIn"
-          hint="Lendo cada vaga e comparando com seus currículos. Pode levar de 30 a 45 segundos."
+          hint={
+            connected
+              ? "O Chrome abre com a sua conta e lê vaga por vaga, com pausas. Pode levar de 1 a 2 minutos — não feche a janela."
+              : "Lendo cada vaga e comparando com seus currículos. Pode levar de 30 a 45 segundos."
+          }
         />
       )}
       {error !== null && <JobError error={error} />}

@@ -9,6 +9,7 @@ scikit-learn
 rapidfuzz
 requests
 beautifulsoup4
+playwright
 anthropic
 pytest
 httpx
