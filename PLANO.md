@@ -1,4 +1,4 @@
-co# Plano — Automação Currículo
+# Plano — Automação Currículo
 
 Sistema que **procura vagas no LinkedIn**, mede a **compatibilidade** de cada vaga com os seus currículos (ATS próprio), diz **qual currículo enviar** e **o que editar**, faz uma **revisão crítica com IA** e **controla as candidaturas** que você já enviou.
 
@@ -10,6 +10,7 @@ Sistema que **procura vagas no LinkedIn**, mede a **compatibilidade** de cada va
 |---|---|---|
 | **seach** | Líder do back-end — Python + FastAPI, ATS, LinkedIn, IA, banco, testes | `backend/` |
 | **leandro-front** | Front-end — Next.js (App Router) + TypeScript + Tailwind | `frontend/` |
+| **leandr0-acrh** | Arquitetura — reorganização em Clean Code sem mudar o comportamento (ver seção 10) | `backend/` → depois `frontend/` |
 
 Regra de convivência: o **seach** define o contrato da API (rotas e campos). O **leandro-front** só consome a API por `frontend/lib/api.ts`. Mudou um campo no back → o seach avisa o que mudar no front.
 
@@ -198,6 +199,15 @@ O leandro-front parou no meio por limite de uso e foi retomado depois que o Anti
 - **Risco:** raspagem automática vai contra os termos de uso do LinkedIn e o HTML pode mudar sem aviso. Por isso existem também "importar por URL" e "colar descrição", que sempre funcionam.
 - O sistema **não envia candidaturas sozinho** — ele recomenda; o envio é seu, e você registra no controle.
 
+### 6.1 Busca com a conta logada (07/12/2026)
+Como a rede do usuário recebe 429 sem login, foi criada a opção **"Conectar LinkedIn"** na aba de busca. O usuário **aceitou o risco** de o LinkedIn restringir a conta, por ser automação.
+- Usa o **Chrome instalado** via Playwright (`backend/app/services/linkedin_browser.py`), com perfil próprio em `backend/data/linkedin_profile/` (fora do git).
+- O **login é feito num Chrome comum** (sem automação), porque o Google bloqueia "Continuar com o Google" em navegador controlado. O usuário entra (com Google ou e-mail) e **fecha a janela**; o sistema confere o cookie `li_at` no perfil salvo. O sistema nunca vê nem guarda a senha. Só as buscas usam o Chrome controlado pelo Playwright.
+- Proteções: no máximo **15 vagas por busca**, pausa aleatória de 2,5–5 s entre vagas, uma busca por vez, janela visível (`LINKEDIN_HEADLESS=true` esconde).
+- Sem conta conectada, tudo funciona como antes (páginas públicas). Sessão expirada → erro 401 pedindo para conectar de novo.
+- Rotas: `GET /linkedin/status`, `POST /linkedin/connect`, `DELETE /linkedin/session`.
+- Os seletores do HTML logado podem mudar sem aviso; se a busca começar a vir vazia, ajustar `parse_job_ids` / `parse_logged_posting`.
+
 ---
 
 ## 7. Fases de entrega
@@ -208,6 +218,7 @@ O leandro-front parou no meio por limite de uso e foi retomado depois que o Anti
 4. ✅ **Front-end** — as 5 telas ligadas à API. *(leandro-front)* — concluída em 30/11/2026 (lint, tipos e build passando; testado com o back-end em banco temporário). Tailwind obrigatório; visual inspirado na página de referência "Aikah — About" (tema escuro, violeta `#9777ee`, azul-marinho `#0b1c2f`, Bebas Neue + Nunito) usando **só o estilo**, sem imagens/textos/fontes do site; animações pedidas pelo usuário (transição de página, números contando, entrada escalonada, anel de nota, microinterações, toasts), respeitando `prefers-reduced-motion`.
 5. ⏸️ **Revisão com IA** — rota + botão na tela da vaga. *(seach + leandro-front)* — **pausada**: decidir entre Gemini e Claude API; implementar com provedor trocável (ver 2.4).
 6. **Polimento** — ampliar dicionário de skills, ajustar pesos com vagas reais, README de uso.
+7. 📝 **Arquitetura Clean Code** — reorganizar o back-end em camadas sem quebrar nada; depois o front. *(leandr0-acrh)* — plano escrito em 01/12/2026 (seção 10), aguardando aprovação.
 
 ---
 
@@ -242,3 +253,105 @@ npm run dev                   # http://localhost:3000
 - **Área de atuação:** o dicionário de skills deve priorizar qual área (Dados/BI, Dev Python, Front-end...)? Hoje cobre todas igualmente.
 - **Busca automática agendada:** rodar a busca sozinho todo dia de manhã e mostrar as vagas novas com maior %? (fase extra)
 - **Demo online** para o portfólio (front na Vercel, back no Render/Railway, com dados de exemplo e busca no LinkedIn desligada).
+
+---
+
+## 10. Refatoração Clean Code — back-end (leandr0-acrh)
+
+> **Status (01/12/2026):** 📝 plano escrito, nada alterado no código ainda. Começa pelo back-end; o front-end ganha um plano próprio depois que o back terminar.
+
+### 10.1 Objetivo
+Deixar o back-end organizado em **camadas com responsabilidade única**, fácil de ler, testar e crescer (ex.: plugar a revisão com IA da fase 5), **sem mudar nada que o front-end ou o banco enxergam**.
+
+### 10.2 O que está bagunçado hoje (diagnóstico)
+| # | Problema | Onde |
+|---|---|---|
+| 1 | **Regra de negócio dentro das rotas**: bloqueio de candidatura duplicada (409), "soltar" candidaturas ao apagar vaga/currículo, laço de busca do LinkedIn, validação de tamanho mínimo | `routers/jobs.py`, `routers/resumes.py`, `routers/applications.py` |
+| 2 | **Lógica do "melhor currículo" repetida 3 vezes** (com pequenas diferenças) | `services/matching.py` (`analyze_job`, `analyze_resume_against_all_jobs`, `recompute_best`) |
+| 3 | **`models.py` mistura tudo**: tabelas do banco, entradas/saídas da API e números do painel (211 linhas) | `models.py` |
+| 4 | **`ats.py` faz cinco coisas** (texto, extração, nota, experiência, sugestões) em 390 linhas; a mesma regex aparece em `contains_term` e `_count_term`; `rank_resumes` só é usado em teste | `services/ats.py` |
+| 5 | **"Não encontrado → 404" escrito à mão** várias vezes, e serviços/auxiliares levantam `HTTPException` (o serviço fica preso ao FastAPI) | rotas |
+| 6 | **Configuração espalhada**: `os.getenv` em `main.py` e `database.py`; `load_dotenv()` antes dos imports (precisa de `# noqa: E402`); `database.py` cria pasta ao ser importado | `main.py`, `database.py` |
+| 7 | **Números mágicos e estilo misturado**: `50` caracteres em três lugares; códigos HTTP ora `422`, ora `status.HTTP_422_...` | rotas, `parser.py` |
+| 8 | **Status da candidatura como texto solto** (`"enviado"`, `"entrevista"`) espalhado entre modelo e painel | `models.py`, `services/dashboard.py` |
+| 9 | Seção 4.2 deste plano está desatualizada (cita `ai_review.py`, que não existe, e não cita `matching.py`, `queries.py`, `dashboard.py`) | `PLANO.md` |
+
+### 10.3 Arquitetura alvo
+Regra de dependência — **as setas só apontam para dentro**:
+
+```
+api (rotas FastAPI)  →  services (casos de uso)  →  repositories (banco)  /  domain (regras puras)  /  integrations (LinkedIn, arquivos)
+```
+- `domain` não importa FastAPI, SQLModel nem `requests` — só Python + scikit-learn/RapidFuzz. É a parte mais fácil de testar.
+- `services` não conhecem HTTP: levantam **erros de domínio** (`NotFound`, `Conflict`, `InvalidInput`, `ExternalServiceError`, `RateLimited`), e a camada `api` traduz para o mesmo código HTTP e a mesma mensagem de hoje.
+- `api` só faz: receber → chamar o serviço → devolver o schema.
+
+```
+backend/app/
+  main.py                    # create_app(): CORS, routers, tratadores de erro, lifespan
+  core/
+    config.py                # Settings únicas (DATABASE_URL, FRONTEND_ORIGIN, limites) lidas do .env
+    database.py              # engine, init_db (cria a pasta data/ aqui), get_session
+    errors.py                # NotFound, Conflict, InvalidInput, ExternalServiceError, RateLimited
+  domain/
+    application_status.py    # status da candidatura + grupos (respondeu, entrevistou)
+    ats/
+      catalog.py             # dicionário de skills + stopwords (hoje services/skills.py)
+      text.py                # normalize, squash, contains/count term (uma regex só)
+      extraction.py          # find_skills, extract_keywords, keyword_in_resume, similaridade
+      experience.py          # anos pedidos x anos no currículo
+      formatting.py          # contato, tamanho, resultados com números
+      scoring.py             # pesos, nota final, veredito
+      suggestions.py         # o que editar por seção
+      analyzer.py            # analyze() — orquestra as peças; mesma saída de hoje
+  models/                    # SÓ tabelas (Resume, Job, Analysis, Application) — mesmos nomes de tabela
+  schemas/                   # SÓ entrada/saída da API: resume.py, job.py, application.py, dashboard.py
+  repositories/              # consultas ao banco: resume_repo, job_repo, analysis_repo, application_repo
+  services/                  # casos de uso
+    matching_service.py      # analisar vaga x currículos + recalcular "melhor currículo" (1 função só)
+    resume_service.py        # criar por arquivo/texto, apagar (mantendo histórico de candidaturas)
+    job_service.py           # manual, importar URL, buscar LinkedIn, reanalisar, apagar
+    application_service.py   # criar (da vaga ou manual), listar com filtros, atualizar, apagar
+    dashboard_service.py     # números do painel
+  integrations/
+    linkedin/                # urls.py, parsing.py (HTML), client.py (rede), schemas.py (LinkedInJob)
+    documents.py             # PDF/DOCX/TXT → texto (hoje services/parser.py)
+  api/
+    deps.py                  # get_session, get_linkedin_client, construção dos serviços
+    error_handlers.py        # erro de domínio → HTTP (mesmo status, mesmo {"detail": "..."})
+    routes/                  # resumes.py, jobs.py, applications.py, dashboard.py, health.py
+```
+> Sem exagero: nada de interfaces abstratas para tudo. Interface (`Protocol`) só onde há troca real — o cliente do LinkedIn (já trocado nos testes) e, na fase 5, o revisor de IA (Gemini/Claude).
+
+### 10.4 Regras para não quebrar nada
+1. **Contrato da API congelado**: mesmas rotas, mesmos campos, mesmos códigos HTTP e mesmas mensagens de erro. O front não muda uma linha.
+2. **Banco congelado**: mesmas tabelas e colunas (os nomes das classes `Resume`, `Job`, `Analysis`, `Application` ficam iguais). Nenhuma migração; o `app.db` atual continua funcionando.
+3. **Nota do ATS idêntica**: o mesmo par vaga × currículo tem que dar exatamente a mesma saída antes e depois.
+4. **Uma etapa por vez**, e cada etapa termina com: `pytest` verde + `ruff` limpo + testes de contrato verdes. Só então a próxima.
+5. **Testes não mudam o que verificam** — só os `import` mudam quando um arquivo muda de lugar.
+6. **Sem dependência nova** no `requirements.txt`.
+7. **Commits são do usuário** — ao fim de cada etapa eu aviso o que mudou e sugiro a mensagem de commit.
+
+### 10.5 Etapas
+| Etapa | O que faz | Risco | Pronto quando |
+|---|---|---|---|
+| **0. Rede de segurança** | Rodar e anotar a linha de base (41 testes + ruff). Criar **testes de contrato**: (a) foto do `openapi.json` comparada a cada execução; (b) foto da saída completa de `analyze()` para 3 pares vaga × currículo; (c) testes que faltam: apagar currículo recalcula o melhor da vaga, apagar vaga mantém candidaturas, candidatura duplicada → 409, upload de arquivo grande → 413 | nenhum | testes novos verdes com o código **atual** |
+| **1. Configuração** | `core/config.py` com todas as variáveis e limites (`MIN_TEXT_LENGTH = 50`, `MAX_FILE_BYTES`…); `database.py` vai para `core/` e cria a pasta só no `init_db`; some o `# noqa: E402` | baixo | etapa 0 verde |
+| **2. Modelos × schemas** | Quebrar `models.py` em `models/` (tabelas) e `schemas/` (API). Status da candidatura vai para `domain/application_status.py` | baixo | foto do OpenAPI idêntica |
+| **3. Erros de domínio** | `core/errors.py` + `api/error_handlers.py`. Trocar os `HTTPException` espalhados e os "get or 404" repetidos | médio | mesmos status e mensagens nos testes |
+| **4. Repositórios** | `queries.py` e os `select(...)` das rotas viram repositórios por tabela | baixo | testes verdes |
+| **5. Serviços** | Tirar a regra de negócio das rotas para `services/*_service.py`. Unificar a lógica do "melhor currículo" numa função só | **médio-alto** | testes da etapa 0 (c) verdes |
+| **6. Rotas finas** | `api/routes/*`, `api/deps.py` (inclui `get_linkedin_client`), `main.py` com `create_app()` | baixo | rotas com 3–8 linhas cada |
+| **7. Motor ATS em pacote** | Dividir `ats.py` + `skills.py` em `domain/ats/*`; uma regex só para termos | médio | foto de `analyze()` idêntica |
+| **8. Integrações** | LinkedIn em `integrations/linkedin/` (urls, parsing, client) e leitor de arquivos em `integrations/documents.py` | baixo | testes do LinkedIn verdes |
+| **9. Faxina final** | Apagar arquivos antigos e reexportações temporárias; padronizar `status.HTTP_*`; atualizar a seção 4.2 deste plano e o README | baixo | `ruff` limpo, nenhum arquivo morto |
+
+### 10.6 Decisões que preciso de você
+- [ ] **`rank_resumes`** (em `ats.py`) só é usado num teste. Remover e reescrever o teste com `analyze()`, ou manter como função pública do motor? *Sugestão: remover.*
+- [ ] **Teste de foto do OpenAPI**: ok guardar `backend/tests/snapshots/openapi.json` no repositório? *Sugestão: sim — é o que garante que o front não quebra.*
+- [ ] Aprovar o plano para começar pela **etapa 0**.
+
+### 10.7 Fora do escopo (fica para depois da refatoração)
+- Revisão com IA (fase 5, ainda pausada) — mas a nova estrutura já deixa o lugar pronto (`services/` + `integrations/ai/` com provedor trocável).
+- Incluir `applied`/`application_id` no `GET /jobs/{id}` (pendência da fase 4): muda o contrato, então entra **depois**, já no `job_service`.
+- Plano de Clean Code do **front-end** — escrito quando o back terminar.
