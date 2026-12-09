@@ -8,8 +8,8 @@ import { JobCard } from "@/components/JobCard";
 import { Loader } from "@/components/Loader";
 import { PageHeader } from "@/components/PageHeader";
 import { Stagger } from "@/components/Reveal";
-import { listJobs, type JobListItem } from "@/lib/api";
-import { plural } from "@/lib/format";
+import { listJobs, type JobListItem, type JobSource } from "@/lib/api";
+import { plural, SOURCE_LABELS } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import { AddJob } from "./_components/AddJob";
 
@@ -19,20 +19,22 @@ const MIN_SCORE_OPTIONS = [
   { value: 75, label: "75% ou mais" },
 ];
 
-function matches(job: JobListItem, query: string, minScore: number): boolean {
+function matches(job: JobListItem, query: string, minScore: number, source: JobSource | "all"): boolean {
   const text = `${job.title} ${job.company ?? ""} ${job.location ?? ""}`.toLowerCase();
   const scoreOk = minScore === 0 || (job.best_score ?? 0) >= minScore;
-  return scoreOk && text.includes(query.trim().toLowerCase());
+  const sourceOk = source === "all" || job.source === source;
+  return scoreOk && sourceOk && text.includes(query.trim().toLowerCase());
 }
 
 export default function JobsPage() {
   const { data: jobs, error, loading, reload } = useResource(listJobs);
   const [query, setQuery] = useState("");
   const [minScore, setMinScore] = useState(0);
+  const [sourceFilter, setSourceFilter] = useState<JobSource | "all">("all");
 
   const visibleJobs = useMemo(
-    () => jobs?.filter((job) => matches(job, query, minScore)) ?? [],
-    [jobs, query, minScore],
+    () => jobs?.filter((job) => matches(job, query, minScore, sourceFilter)) ?? [],
+    [jobs, query, minScore, sourceFilter],
   );
 
   return (
@@ -40,7 +42,7 @@ export default function JobsPage() {
       <PageHeader
         eyebrow="Vagas"
         title={["Vagas e sua", "compatibilidade"]}
-        description="Busque no LinkedIn, importe um link ou cole a descrição. Cada vaga ganha uma nota para cada currículo."
+        description="Busque em vários portais (Vagas.com, Catho, ProgramaThor, Remotive, RemoteOK e LinkedIn), importe um link ou cole a descrição."
       />
       <Card title="Adicionar vagas" tone="glow" className="mb-12">
         <AddJob onAdded={reload} />
@@ -56,7 +58,7 @@ export default function JobsPage() {
               </span>
             )}
           </h2>
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,11rem)]">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,10rem)_minmax(0,10rem)]">
             <Field label="Buscar">
               <Input
                 type="search"
@@ -64,6 +66,16 @@ export default function JobsPage() {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Cargo, empresa ou local"
               />
+            </Field>
+            <Field label="Portal">
+              <Select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value as JobSource | "all")}>
+                <option value="all">Todos os portais</option>
+                {(Object.entries(SOURCE_LABELS) as [JobSource, string][]).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
             </Field>
             <Field label="Nota mínima">
               <Select value={minScore} onChange={(e) => setMinScore(Number(e.target.value))}>

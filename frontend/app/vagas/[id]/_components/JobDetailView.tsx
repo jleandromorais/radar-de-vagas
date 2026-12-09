@@ -10,7 +10,7 @@ import { IconArrowLeft, IconExternal, IconFile, IconRefresh, IconSend } from "@/
 import { Loader } from "@/components/Loader";
 import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/Toast";
-import { analyzeJob, deleteJob, errorMessage, getJob, type JobDetail } from "@/lib/api";
+import { analyzeJob, deleteJob, errorMessage, getJob, type AnalysisRead, type JobDetail } from "@/lib/api";
 import { SOURCE_LABELS } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import { AnalysisPanel } from "./AnalysisPanel";
@@ -71,6 +71,13 @@ function JobDetailContent({ detail, onChange }: JobDetailContentProps) {
     router.push("/vagas");
   }
 
+  function handleAnalysisUpdated(updated: AnalysisRead) {
+    onChange({
+      ...detail,
+      analyses: analyses.map((item) => (item.resume_id === updated.resume_id ? updated : item)),
+    });
+  }
+
   const meta = [job.company, job.location, job.posted_at && `publicada: ${job.posted_at}`].filter(Boolean);
 
   return (
@@ -122,7 +129,12 @@ function JobDetailContent({ detail, onChange }: JobDetailContentProps) {
             selectedId={selected.resume_id}
             onSelect={setSelectedId}
           />
-          <AnalysisPanel key={selected.resume_id} analysis={selected} />
+          <AnalysisPanel
+            key={selected.resume_id}
+            jobId={job.id}
+            analysis={selected}
+            onAnalysisUpdated={handleAnalysisUpdated}
+          />
         </div>
       )}
 

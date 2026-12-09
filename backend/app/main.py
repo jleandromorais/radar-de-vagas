@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-load_dotenv()
+load_dotenv(override=True)
 
 from app.database import init_db  # noqa: E402
 from app.routers import applications, dashboard, jobs, linkedin, resumes  # noqa: E402
@@ -29,6 +29,7 @@ app.add_middleware(
     allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 app.include_router(resumes.router)

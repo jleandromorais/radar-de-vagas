@@ -18,26 +18,40 @@ import {
   getLinkedInStatus,
   type JobDetail,
   type JobSearchPeriod,
+  type JobSearchResult,
+  type SearchSource,
 } from "@/lib/api";
+import { SOURCE_LABELS } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import { LinkedInConnect } from "./LinkedInConnect";
 
-type Mode = "linkedin" | "link" | "colar";
+type Mode = "search" | "link" | "colar";
 
-const MAX_PUBLIC = 25;
-const MAX_LOGGED = 15; // com a conta logada, poucas vagas por busca protegem o perfil
+const MAX_MULTI_SITE = 100;
+const MAX_LINKEDIN_LOGGED = 30; // limite por busca quando só o LinkedIn logado está selecionado
+
+const SOURCE_OPTIONS: { id: SearchSource; label: string; tag: string }[] = [
+  { id: "vagas", label: "Vagas.com", tag: "BR" },
+  { id: "catho", label: "Catho", tag: "BR" },
+  { id: "programathor", label: "ProgramaThor", tag: "Tech BR" },
+  { id: "remotive", label: "Remotive", tag: "Remoto" },
+  { id: "remoteok", label: "RemoteOK", tag: "Remoto" },
+  { id: "linkedin", label: "LinkedIn", tag: "Conta / Público" },
+];
+
+const DEFAULT_SOURCES: SearchSource[] = ["vagas", "catho", "programathor", "remotive"];
 
 const PASTE_TIP = "Dica: abra a vaga no navegador, copie a descrição e use a aba “Colar descrição”.";
 
 export function AddJob({ onAdded }: { onAdded: () => void }) {
-  const [mode, setMode] = useState<Mode>("linkedin");
+  const [mode, setMode] = useState<Mode>("search");
   return (
     <Tabs<Mode>
       label="Como adicionar vagas"
       active={mode}
       onChange={setMode}
       items={[
-        { key: "linkedin", label: "Buscar no LinkedIn", content: <SearchForm onAdded={onAdded} /> },
+        { key: "search", label: "Buscar em portais", content: <SearchForm onAdded={onAdded} /> },
         { key: "link", label: "Importar link", content: <ImportForm /> },
         { key: "colar", label: "Colar descrição", content: <ManualForm /> },
       ]}
@@ -57,17 +71,35 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
   const [period, setPeriod] = useState<JobSearchPeriod>("7d");
   const [remote, setRemote] = useState(false);
   const [limit, setLimit] = useState(10);
+  const [sources, setSources] = useState<SearchSource[]>(DEFAULT_SOURCES);
+  const [lastResult, setLastResult] = useState<JobSearchResult | null>(null);
   const linkedin = useResource(getLinkedInStatus);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const toast = useToast();
+  const usesLinkedIn = sources.includes("linkedin");
+  const onlyLinkedIn = sources.length === 1 && usesLinkedIn;
   const connected = linkedin.data?.status === "conectado";
-  const maxLimit = connected ? MAX_LOGGED : MAX_PUBLIC;
+  const maxLimit = onlyLinkedIn && connected ? MAX_LINKEDIN_LOGGED : MAX_MULTI_SITE;
+
+  function toggleSource(id: SearchSource) {
+    setSources((current) => {
+      if (current.includes(id)) {
+        return current.length > 1 ? current.filter((item) => item !== id) : current;
+      }
+      return [...current, id];
+    });
+  }
+
+  function selectAllSources() {
+    setSources(SOURCE_OPTIONS.map((option) => option.id));
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setLastResult(null);
     try {
       const result = await searchJobs({
         term: term.trim(),
@@ -75,11 +107,15 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
         period,
         remote,
         limit: Math.min(limit, maxLimit),
+        sources,
       });
-      toast(
-        "success",
-        `Encontradas ${result.found} · novas ${result.created} · já salvas ${result.already_saved}.`,
-      );
+      setLastResult(result);
+      if (result.found > 0) {
+        toast(
+          "success",
+          `Encontradas ${result.found} · novas ${result.created} · já salvas ${result.already_saved}.`,
+        );
+      }
       onAdded();
     } catch (err) {
       setError(err);
@@ -90,7 +126,45 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <LinkedInConnect resource={linkedin} />
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-widest text-medium">Portais de busca</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={selectAllSources}
+            className="text-xs font-medium text-primary transition-opacity hover:opacity-80 disabled:opacity-40"
+          >
+            Selecionar todos
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Portais de busca">
+          {SOURCE_OPTIONS.map((option) => {
+            const active = sources.includes(option.id);
+            return (
+              <button
+                key={option.id}
+                type="button"
+                disabled={busy}
+                aria-pressed={active}
+                onClick={() => toggleSource(option.id)}
+                className={`inline-flex items-center gap-2 rounded-full border-[1.5px] px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? "border-primary bg-primary/15 text-on-main"
+                    : "border-border bg-low-alpha text-medium hover:border-primary/50 hover:text-on-main"
+                }`}
+              >
+                <span>{option.label}</span>
+                <span className="text-[10px] uppercase tracking-wider opacity-70">{option.tag}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-xs font-light text-medium">
+          Indeed e Glassdoor exigem verificação humana (Cloudflare); para vagas de lá, use a aba “Colar descrição”.
+        </p>
+      </div>
+      {usesLinkedIn && <LinkedInConnect resource={linkedin} />}
       <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         <Field label="Cargo ou termo" required className="sm:col-span-2 lg:col-span-2">
           <Input required minLength={2} value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Analista de dados" />
@@ -123,13 +197,51 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
       </div>
       {busy && (
         <RadarLoader
-          label="Buscando no LinkedIn"
+          label="Buscando nos portais selecionados"
           hint={
-            connected
-              ? "O Chrome abre com a sua conta e lê vaga por vaga, com pausas. Pode levar de 1 a 2 minutos — não feche a janela."
-              : "Lendo cada vaga e comparando com seus currículos. Pode levar de 30 a 45 segundos."
+            usesLinkedIn && connected
+              ? "Consultando os portais e o Chrome logado no LinkedIn. Pode levar até 1–2 minutos — não feche a janela."
+              : "Lendo as vagas nos portais selecionados e comparando com seus currículos…"
           }
         />
+      )}
+      {lastResult && (
+        <div
+          role="status"
+          className={`space-y-2 rounded-lg border-[1.5px] p-3.5 text-xs ${
+            lastResult.found > 0
+              ? "border-primary/40 bg-primary/5 text-on-main/90"
+              : "border-score-mid/40 bg-score-mid/5 text-on-main/85"
+          }`}
+        >
+          <p className="font-semibold">
+            {lastResult.found > 0
+              ? `Última busca: ${lastResult.found} encontradas (${lastResult.created} novas, ${lastResult.already_saved} já salvas).`
+              : "Nenhuma vaga encontrada com esses filtros (a lista abaixo mostra apenas as vagas salvas anteriormente)."}
+          </p>
+          {lastResult.by_source && Object.keys(lastResult.by_source).length > 0 && (
+            <p className="text-medium">
+              Por portal:{" "}
+              {Object.entries(lastResult.by_source)
+                .map(([key, count]) => `${SOURCE_LABELS[key as SearchSource] ?? key}: ${count}`)
+                .join(" · ")}
+            </p>
+          )}
+          {lastResult.found === 0 && (
+            <p className="text-medium">
+              Dica: em cidades específicas o volume dos últimos 7 dias nos portais abertos pode ser baixo — tente mudar
+              “Publicadas em” para <strong>Últimos 30 dias</strong>, ativar o portal <strong>LinkedIn</strong> ou
+              marcar <strong>Só vagas remotas</strong>.
+            </p>
+          )}
+          {lastResult.warnings && lastResult.warnings.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 text-score-mid">
+              {lastResult.warnings.map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       {error !== null && <JobError error={error} />}
     </form>
@@ -170,13 +282,13 @@ function ImportForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      <Field label="Link da vaga no LinkedIn" required>
+      <Field label="Link da vaga (LinkedIn, Vagas.com, Catho, ProgramaThor, Gupy…)" required>
         <Input
           type="url"
           required
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://www.linkedin.com/jobs/view/..."
+          placeholder="https://www.vagas.com.br/vagas/... ou https://www.linkedin.com/jobs/view/..."
         />
       </Field>
       <Button type="submit" variant="primary" icon={<IconPlus />} busy={busy}>

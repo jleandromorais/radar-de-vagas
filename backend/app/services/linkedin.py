@@ -26,7 +26,7 @@ HEADERS = {
     "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
 }
 PAGE_SIZE = 10          # o LinkedIn devolve 10 cartões por página
-MAX_RESULTS = 25
+MAX_RESULTS = 50
 PAUSE_SECONDS = 1.5
 TIMEOUT_SECONDS = 15
 PERIODS = {"24h": "r86400", "7d": "r604800", "30d": "r2592000"}

@@ -21,7 +21,8 @@ export type Resume = {
   created_at: string;
 };
 
-export type JobSource = "manual" | "url" | "linkedin";
+export type SearchSource = "linkedin" | "vagas" | "catho" | "programathor" | "remotive" | "remoteok";
+export type JobSource = "manual" | "url" | SearchSource;
 
 export type Job = {
   id: number;
@@ -81,13 +82,31 @@ export type AnalysisDetails = {
   suggestions: Suggestion[];
 };
 
+export type AIReviewEdit = {
+  section: string;
+  reason: string;
+  example: string;
+};
+
+export type AIReview = {
+  score: number;
+  verdict: string;
+  summary: string;
+  strengths: string[];
+  weaknesses: string[];
+  edits: AIReviewEdit[];
+  rewritten_summary: string;
+  provider: string;
+  model: string;
+};
+
 export type AnalysisRead = {
   id: number;
   resume_id: number;
   resume_name: string;
   score: number;
   details: AnalysisDetails;
-  ai_review: unknown;
+  ai_review: AIReview | null;
 };
 
 export type JobDetail = {
@@ -104,6 +123,7 @@ export type JobSearchInput = {
   period: JobSearchPeriod;
   remote: boolean;
   limit: number;
+  sources: SearchSource[];
 };
 
 export type JobSearchResult = {
@@ -111,6 +131,8 @@ export type JobSearchResult = {
   created: number;
   already_saved: number;
   jobs: JobListItem[];
+  by_source?: Record<string, number>;
+  warnings?: string[];
 };
 
 export type JobManualInput = {
@@ -295,6 +317,52 @@ export const searchJobs = (input: JobSearchInput) =>
 
 export const analyzeJob = (id: number) =>
   request<JobDetail>(`/jobs/${id}/analyze`, { method: "POST" });
+
+export function requestAiReview(jobId: number, resumeId: number, force = false): Promise<AnalysisRead> {
+  const params = new URLSearchParams({ resume_id: String(resumeId) });
+  if (force) params.set("force", "true");
+  return request<AnalysisRead>(`/jobs/${jobId}/ai-review?${params.toString()}`, { method: "POST" });
+}
+
+export async function downloadTailoredPdf(
+  jobId: number,
+  resumeId: number,
+  customSummary?: string,
+): Promise<string> {
+  const params = new URLSearchParams({ resume_id: String(resumeId) });
+  const trimmed = customSummary?.trim();
+  const init: RequestInit = trimmed
+    ? {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ custom_summary: trimmed }),
+      }
+    : { method: "POST" };
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/jobs/${jobId}/tailored-pdf?${params.toString()}`, init);
+  } catch {
+    throw new ApiError(
+      `Não foi possível conectar à API em ${API_URL}. O back-end está rodando?`,
+      0,
+    );
+  }
+  if (!response.ok) throw await readError(response);
+
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = disposition.match(/filename="([^"]+)"/i);
+  const filename = match?.[1] ?? "curriculo-adaptado.pdf";
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  return filename;
+}
 
 export const deleteJob = (id: number) => request<void>(`/jobs/${id}`, { method: "DELETE" });
 

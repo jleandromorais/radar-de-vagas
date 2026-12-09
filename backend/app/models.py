@@ -10,6 +10,7 @@ def utcnow() -> datetime:
 
 ApplicationStatus = Literal["enviado", "em_analise", "entrevista", "oferta", "recusado", "sem_resposta"]
 APPLICATION_STATUSES: tuple[str, ...] = ApplicationStatus.__args__
+SearchSource = Literal["linkedin", "vagas", "catho", "programathor", "remotive", "remoteok"]
 
 
 # ---------- Tabelas ----------
@@ -90,11 +91,16 @@ class JobSearch(SQLModel):
     location: str = ""
     period: Literal["24h", "7d", "30d"] = "7d"
     remote: bool = False
-    limit: int = Field(default=15, ge=1, le=25)
+    limit: int = Field(default=15, ge=1, le=100)
+    sources: list[SearchSource] = Field(default_factory=lambda: ["linkedin"], min_length=1)
 
 
 class JobImportUrl(SQLModel):
     url: str
+
+
+class TailoredPdfInput(SQLModel):
+    custom_summary: str | None = None
 
 
 class JobListItem(SQLModel):
@@ -132,6 +138,8 @@ class JobSearchResult(SQLModel):
     created: int
     already_saved: int
     jobs: list[JobListItem]
+    by_source: dict[str, int] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ApplicationCreate(SQLModel):

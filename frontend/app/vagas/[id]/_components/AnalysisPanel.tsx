@@ -1,19 +1,25 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Chip, ChipList } from "@/components/Chip";
-import { IconAlert, IconCheck, IconSparkle, IconX } from "@/components/icons";
+import { IconAlert, IconCheck, IconX } from "@/components/icons";
 import { ScoreBar } from "@/components/ScoreBar";
 import { ScoreRing } from "@/components/ScoreRing";
 import type { AnalysisDetails, AnalysisRead, ComponentKey } from "@/lib/api";
 import { COMPONENT_LABELS, plural } from "@/lib/format";
+import { AiReviewSection } from "./AiReviewSection";
 import { EditSuggestions } from "./EditSuggestions";
 
 const COMPONENT_ORDER: ComponentKey[] = ["skills", "keywords", "similarity", "sections", "format"];
 
-export function AnalysisPanel({ analysis }: { analysis: AnalysisRead }) {
+type AnalysisPanelProps = {
+  jobId: number;
+  analysis: AnalysisRead;
+  onAnalysisUpdated: (updated: AnalysisRead) => void;
+};
+
+export function AnalysisPanel({ jobId, analysis, onAnalysisUpdated }: AnalysisPanelProps) {
   const { details } = analysis;
   return (
     <div className="space-y-6">
@@ -37,7 +43,7 @@ export function AnalysisPanel({ analysis }: { analysis: AnalysisRead }) {
       </div>
       <Checklist details={details} />
       <EditSuggestions suggestions={details.suggestions} />
-      <AiReviewPlaceholder />
+      <AiReviewSection jobId={jobId} analysis={analysis} onUpdated={onAnalysisUpdated} />
     </div>
   );
 }
@@ -178,18 +184,3 @@ function Checklist({ details }: { details: AnalysisDetails }) {
   );
 }
 
-function AiReviewPlaceholder() {
-  return (
-    <div className="flex flex-col gap-3 rounded-xl border-[1.5px] border-dashed border-primary/40 p-5 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <p className="font-display text-2xl uppercase tracking-wide">Revisão com IA</p>
-        <p className="text-sm font-light text-medium">
-          Uma leitura humana da vaga contra o seu currículo. Chega na próxima fase.
-        </p>
-      </div>
-      <Button icon={<IconSparkle />} disabled>
-        Julgar com IA — em breve
-      </Button>
-    </div>
-  );
-}

@@ -119,3 +119,9 @@ export const IconAlert = (props: IconProps) => (
     <path d="M12 3 2 20h20zM12 10v4M12 17h.01" />
   </Icon>
 );
+
+export const IconDownload = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />
+  </Icon>
+);

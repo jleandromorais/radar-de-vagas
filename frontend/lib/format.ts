@@ -13,8 +13,12 @@ export const STATUS_OPTIONS = Object.entries(STATUS_LABELS) as [ApplicationStatu
 
 export const CHANNELS = [
   "LinkedIn",
+  "Vagas.com",
+  "Catho",
+  "ProgramaThor",
   "Gupy",
   "Indeed",
+  "Glassdoor",
   "Site da empresa",
   "E-mail",
   "Indicação",
@@ -25,6 +29,11 @@ export const SOURCE_LABELS: Record<JobSource, string> = {
   manual: "Colada",
   url: "Link",
   linkedin: "LinkedIn",
+  vagas: "Vagas.com",
+  catho: "Catho",
+  programathor: "ProgramaThor",
+  remotive: "Remotive",
+  remoteok: "RemoteOK",
 };
 
 export const COMPONENT_LABELS: Record<ComponentKey, string> = {

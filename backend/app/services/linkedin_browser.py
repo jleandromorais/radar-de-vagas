@@ -21,7 +21,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import closing, suppress
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 from urllib.parse import urlencode
 
 from bs4 import BeautifulSoup
@@ -51,12 +51,12 @@ DESCRIPTION_READY = (
 )
 EXPAND_BUTTON = "[data-testid='expandable-text-button']"
 
-MAX_RESULTS = 15
+MAX_RESULTS = 30
 LOGIN_TIMEOUT_SECONDS = 600
 QUICK_EXIT_SECONDS = 3
-PAGE_TIMEOUT_MS = 30_000
+PAGE_TIMEOUT_MS = 60_000
 PAUSE_RANGE_SECONDS = (2.5, 5.0)
-SCROLL_ROUNDS = 8
+SCROLL_ROUNDS = 14
 
 Status = Literal["desconectado", "conectando", "conectado"]
 
@@ -181,10 +181,14 @@ def has_session_cookie(profile_dir: Path) -> bool:
     return False
 
 
-def _run[T](work: Callable[[], Awaitable[T]]) -> T:
+_T = TypeVar("_T")
+
+
+def _run(work: Callable[[], Awaitable[_T]]) -> _T:  # noqa: UP047
     """Roda o Playwright num loop próprio (no Windows precisa do Proactor para abrir o Chrome)."""
     factory = asyncio.ProactorEventLoop if sys.platform == "win32" else asyncio.new_event_loop
-    return asyncio.run(work(), loop_factory=factory)
+    with asyncio.Runner(loop_factory=factory) as runner:
+        return runner.run(work())
 
 
 def _headless() -> bool:
@@ -249,10 +253,19 @@ class LinkedInSession:
         """
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         CONNECTED_MARK.unlink(missing_ok=True)
-        chrome = subprocess.Popen([
-            find_chrome(), f"--user-data-dir={self.profile_dir}", "--no-first-run",
-            "--no-default-browser-check", "--disable-background-mode", "--new-window", LOGIN_URL,
-        ])
+        popen_kwargs: dict = {}
+        if sys.platform == "win32":
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = 1  # SW_SHOWNORMAL
+            popen_kwargs["startupinfo"] = startupinfo
+        chrome = subprocess.Popen(
+            [
+                find_chrome(), f"--user-data-dir={self.profile_dir}", "--no-first-run",
+                "--no-default-browser-check", "--disable-background-mode", "--new-window", LOGIN_URL,
+            ],
+            **popen_kwargs,
+        )
         started = time.monotonic()
         try:
             chrome.wait(timeout=LOGIN_TIMEOUT_SECONDS)
@@ -289,6 +302,7 @@ class LinkedInSession:
             self._lock.release()
 
     async def _with_page(self, work):
+        from playwright.async_api import Error as PlaywrightError
         from playwright.async_api import async_playwright
 
         async with async_playwright() as playwright:
@@ -296,12 +310,30 @@ class LinkedInSession:
             try:
                 page = browser.pages[0] if browser.pages else await browser.new_page()
                 page.set_default_timeout(PAGE_TIMEOUT_MS)
-                return await work(page)
+                try:
+                    return await work(page)
+                except LinkedInError:
+                    raise
+                except PlaywrightError as exc:
+                    raise LinkedInError(f"A navegação no LinkedIn foi interrompida: {exc}") from exc
             finally:
-                await browser.close()
+                with suppress(Exception):
+                    await browser.close()
 
     async def goto(self, page, url: str) -> None:
-        await page.goto(url, wait_until="domcontentloaded")
+        from playwright.async_api import Error as PlaywrightError
+        from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+        try:
+            await page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
+        except PlaywrightTimeoutError:
+            # O LinkedIn às vezes demora para disparar domcontentloaded mesmo com a página já carregada
+            if page.url in {"", "about:blank"}:
+                raise LinkedInError(
+                    "O LinkedIn demorou demais para responder (tempo esgotado). Tente de novo em alguns instantes."
+                ) from None
+        except PlaywrightError as exc:
+            raise LinkedInError(f"Erro ao abrir a página do LinkedIn: {exc}") from exc
         if _is_login_page(page.url):
             raise self._expired()
 
