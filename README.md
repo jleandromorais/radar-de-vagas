@@ -1,4 +1,4 @@
-# Automação Currículo
+# JobPilot
 
 **Encontra vagas, mede a compatibilidade de cada uma com os seus currículos e diz o que editar antes de enviar.**
 Um ATS (Applicant Tracking System) próprio, com controle de candidaturas e painel de resultados.

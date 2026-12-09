@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { ButtonLink } from "@/components/Button";
-import { IconBriefcase, IconDashboard, IconFile, IconSend } from "@/components/icons";
+import { IconBriefcase, IconDashboard, IconFile, IconSend, IconTag } from "@/components/icons";
 import { useScrolled } from "@/lib/useScrolled";
 
 type NavItem = { href: string; label: string; icon: ReactNode };
@@ -13,6 +13,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Painel", icon: <IconDashboard /> },
   { href: "/curriculos", label: "Currículos", icon: <IconFile /> },
   { href: "/vagas", label: "Vagas", icon: <IconBriefcase /> },
+  { href: "/habilidades", label: "Habilidades", icon: <IconTag /> },
   { href: "/candidaturas", label: "Candidaturas", icon: <IconSend /> },
 ];
 
@@ -65,8 +66,7 @@ export function Nav() {
           href="/"
           className="font-display text-xl uppercase leading-none tracking-wider transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-on-main sm:text-2xl"
         >
-          <span className="hidden sm:inline">Automação </span>
-          <span className="text-primary">Currículo</span>
+          Job<span className="text-primary">Pilot</span>
         </Link>
         {/* usePathname precisa de Suspense em rotas dinâmicas (cacheComponents) */}
         <Suspense fallback={<NavLinks pathname={null} />}>

@@ -13,8 +13,11 @@ engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 
 def init_db() -> None:
     from app import models  # noqa: F401  (registra as tabelas)
+    from app.services.skill_catalog import ensure_skills_seeded
 
     SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        ensure_skills_seeded(session)
 
 
 def get_session():

@@ -20,7 +20,7 @@ class FakeLinkedIn:
         self.fetches += 1
         return self._job(url.rsplit("/", 1)[-1])
 
-    def search(self, term, location, period, remote, limit):
+    def search(self, term, location, period, work_mode, limit):
         if self.error:
             raise self.error
         sem_descricao = LinkedInJob(job_id="999", title="Sem descrição")
@@ -43,7 +43,7 @@ def test_busca_salva_analisa_e_nao_duplica(client, use_linkedin):
     body = {"term": "analista de bi", "location": "Recife"}
 
     first = client.post("/jobs/search", json=body).json()
-    assert (first["found"], first["created"], first["already_saved"]) == (3, 2, 0)
+    assert (first["found"], first["created"], first["already_saved"]) == (2, 2, 0)  # a sem descrição fica de fora
     assert all(j["best_score"] for j in first["jobs"])
     assert first["jobs"][0]["url"].startswith("https://www.linkedin.com/jobs/view/")
 
@@ -71,3 +71,22 @@ def test_bloqueio_do_linkedin_vira_429(client, use_linkedin):
     use_linkedin(FakeLinkedIn(LinkedInBlocked("erro 429")))
     response = client.post("/jobs/search", json={"term": "bi"})
     assert response.status_code == 429 and "429" in response.json()["detail"]
+
+
+def test_remoto_mais_presencial_busca_cidade_e_remoto_no_brasil(client, use_linkedin):
+    class Recording(FakeLinkedIn):
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+
+        def search(self, term, location, period, work_mode, limit):
+            self.calls.append((location, work_mode, limit))
+            return super().search(term, location, period, work_mode, limit)
+
+    fake = use_linkedin(Recording())
+    client.post("/jobs/search", json={"term": "react", "location": "Recife", "limit": 4})
+    assert fake.calls == [("Recife", "todos", 2), ("Brasil", "remoto", 2)]
+
+    fake.calls.clear()
+    client.post("/jobs/search", json={"term": "react", "location": "Recife", "work_mode": "presencial", "limit": 4})
+    assert fake.calls == [("Recife", "presencial", 4)]

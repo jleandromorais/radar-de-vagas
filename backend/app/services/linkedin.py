@@ -30,7 +30,7 @@ MAX_RESULTS = 50
 PAUSE_SECONDS = 1.5
 TIMEOUT_SECONDS = 15
 PERIODS = {"24h": "r86400", "7d": "r604800", "30d": "r2592000"}
-REMOTE_FILTER = "2"     # f_WT=2 -> remoto
+WORK_MODE_FILTERS = {"presencial": "1,3", "remoto": "2"}  # f_WT: 1 presencial, 2 remoto, 3 híbrido
 
 JOB_ID_PATTERNS = (
     r"currentJobId=(\d+)",
@@ -131,6 +131,13 @@ def parse_posting(html: str, job_id: str) -> LinkedInJob:
 
 # ---------- rede ----------
 
+def search_params(term: str, location: str, period: str, work_mode: str = "todos") -> dict[str, str]:
+    """Parâmetros de busca do LinkedIn (palavra-chave, local, período e modalidade)."""
+    params = {"keywords": term, "location": location or "Brasil", "f_TPR": PERIODS.get(period, PERIODS["7d"])}
+    if work_mode in WORK_MODE_FILTERS:
+        params["f_WT"] = WORK_MODE_FILTERS[work_mode]
+    return params
+
 class LinkedInClient:
     def __init__(self, http: requests.Session | None = None, pause: float = PAUSE_SECONDS):
         self.http = http or requests.Session()
@@ -167,12 +174,12 @@ class LinkedInClient:
         term: str,
         location: str = "",
         period: str = "7d",
-        remote: bool = False,
+        work_mode: str = "todos",
         limit: int = 15,
     ) -> list[LinkedInJob]:
         """Busca vagas e já traz a descrição de cada uma."""
         limit = max(1, min(limit, MAX_RESULTS))
-        cards = self._search_cards(term, location, period, remote, limit)
+        cards = self._search_cards(term, location, period, work_mode, limit)
         if not cards:
             return []
 
@@ -193,10 +200,8 @@ class LinkedInClient:
             jobs.append(full)
         return jobs
 
-    def _search_cards(self, term: str, location: str, period: str, remote: bool, limit: int) -> list[LinkedInJob]:
-        params = {"keywords": term, "location": location or "Brasil", "f_TPR": PERIODS.get(period, PERIODS["7d"])}
-        if remote:
-            params["f_WT"] = REMOTE_FILTER
+    def _search_cards(self, term: str, location: str, period: str, work_mode: str, limit: int) -> list[LinkedInJob]:
+        params = search_params(term, location, period, work_mode)
 
         cards: dict[str, LinkedInJob] = {}
         for start in range(0, limit, PAGE_SIZE):

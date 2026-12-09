@@ -27,7 +27,7 @@ from urllib.parse import urlencode
 from bs4 import BeautifulSoup
 
 from app.database import DATA_DIR
-from app.services.linkedin import PERIODS, REMOTE_FILTER, LinkedInError, LinkedInJob, canonical_url, job_id_from_url
+from app.services.linkedin import LinkedInError, LinkedInJob, canonical_url, job_id_from_url, search_params
 
 PROFILE_DIR = DATA_DIR / "linkedin_profile"
 CONNECTED_MARK = PROFILE_DIR / ".connected"
@@ -148,11 +148,8 @@ def parse_logged_posting(html: str, job_id: str) -> LinkedInJob:
     )
 
 
-def search_url(term: str, location: str, period: str, remote: bool) -> str:
-    params = {"keywords": term, "location": location or "Brasil", "f_TPR": PERIODS.get(period, PERIODS["7d"])}
-    if remote:
-        params["f_WT"] = REMOTE_FILTER
-    return f"{SEARCH_URL}?{urlencode(params)}"
+def search_url(term: str, location: str, period: str, work_mode: str = "todos") -> str:
+    return f"{SEARCH_URL}?{urlencode(search_params(term, location, period, work_mode))}"
 
 
 # ---------- navegador ----------
@@ -352,10 +349,10 @@ class LinkedInBrowserClient:
         return self.session.run(lambda page: self._read_job(page, job_id))
 
     def search(
-        self, term: str, location: str = "", period: str = "7d", remote: bool = False, limit: int = 10
+        self, term: str, location: str = "", period: str = "7d", work_mode: str = "todos", limit: int = 10
     ) -> list[LinkedInJob]:
         limit = max(1, min(limit, MAX_RESULTS))
-        return self.session.run(lambda page: self._search(page, search_url(term, location, period, remote), limit))
+        return self.session.run(lambda page: self._search(page, search_url(term, location, period, work_mode), limit))
 
     async def _read_job(self, page, job_id: str) -> LinkedInJob:
         await self.session.goto(page, canonical_url(job_id) + "/")

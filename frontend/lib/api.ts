@@ -21,7 +21,7 @@ export type Resume = {
   created_at: string;
 };
 
-export type SearchSource = "linkedin" | "vagas" | "catho" | "programathor" | "remotive" | "remoteok";
+export type SearchSource = "linkedin" | "gupy" | "vagas" | "catho" | "programathor" | "remotive" | "remoteok";
 export type JobSource = "manual" | "url" | SearchSource;
 
 export type Job = {
@@ -117,13 +117,18 @@ export type JobDetail = {
 
 export type JobSearchPeriod = "24h" | "7d" | "30d";
 
+/** todos = presencial/híbrido na cidade + remoto aberto ao Brasil. */
+export type WorkMode = "todos" | "presencial" | "remoto";
+
 export type JobSearchInput = {
   term: string;
   location: string;
   period: JobSearchPeriod;
-  remote: boolean;
+  work_mode: WorkMode;
   limit: number;
   sources: SearchSource[];
+  /** Palavras que descartam a vaga pelo título (ex.: "sênior", "java"). */
+  exclude: string[];
 };
 
 export type JobSearchResult = {
@@ -133,7 +138,27 @@ export type JobSearchResult = {
   jobs: JobListItem[];
   by_source?: Record<string, number>;
   warnings?: string[];
+  /** Vagas que entraram agora (ainda não vistas). */
+  new_ids: number[];
+  /** Descartadas antes, repetidas entre portais ou com palavra excluída. */
+  skipped: number;
 };
+
+export type SavedSearch = {
+  id: number;
+  name: string;
+  term: string;
+  location: string;
+  period: JobSearchPeriod;
+  work_mode: WorkMode;
+  limit: number;
+  sources: SearchSource[];
+  exclude: string[];
+  created_at: string;
+  last_run_at: string | null;
+};
+
+export type SavedSearchRunAll = { searches: number; result: JobSearchResult };
 
 export type JobManualInput = {
   title: string;
@@ -208,6 +233,43 @@ export type Dashboard = {
   by_resume: { resume_id: number | null; name: string; sent: number; interviews: number }[];
   top_missing_skills: { name: string; category: string; jobs: number }[];
   best_unapplied_jobs: JobListItem[];
+};
+
+export type SkillEntry = {
+  id: number;
+  name: string;
+  category: string;
+  aliases: string[];
+  source: "seed" | "manual" | "discovered" | "ai";
+  created_at: string;
+};
+
+export type SkillCreateInput = {
+  name: string;
+  category: string;
+  aliases?: string[];
+  source?: "manual" | "discovered" | "ai";
+};
+
+export type SkillUpdateInput = {
+  name?: string;
+  category?: string;
+  aliases?: string[];
+};
+
+export type SkillSuggestion = {
+  term: string;
+  suggested_name: string;
+  category: string;
+  aliases: string[];
+  jobs_count: number;
+  sample_jobs: string[];
+  source: "ats" | "ai";
+};
+
+export type ReanalyzeAllResult = {
+  jobs_reanalyzed: number;
+  resumes_count: number;
 };
 
 // ---------- erros ----------
@@ -318,6 +380,9 @@ export const searchJobs = (input: JobSearchInput) =>
 export const analyzeJob = (id: number) =>
   request<JobDetail>(`/jobs/${id}/analyze`, { method: "POST" });
 
+export const reanalyzeAllJobs = () =>
+  request<ReanalyzeAllResult>("/jobs/reanalyze-all", { method: "POST" });
+
 export function requestAiReview(jobId: number, resumeId: number, force = false): Promise<AnalysisRead> {
   const params = new URLSearchParams({ resume_id: String(resumeId) });
   if (force) params.set("force", "true");
@@ -366,6 +431,23 @@ export async function downloadTailoredPdf(
 
 export const deleteJob = (id: number) => request<void>(`/jobs/${id}`, { method: "DELETE" });
 
+/** Some da lista e não volta nas próximas buscas. */
+export const dismissJob = (id: number) => request<void>(`/jobs/${id}/dismiss`, { method: "POST" });
+
+// ---------- buscas salvas ----------
+
+export const listSavedSearches = () => request<SavedSearch[]>("/searches");
+
+export const createSavedSearch = (input: JobSearchInput & { name?: string }) =>
+  sendJson<SavedSearch>("POST", "/searches", input);
+
+export const deleteSavedSearch = (id: number) => request<void>(`/searches/${id}`, { method: "DELETE" });
+
+export const runSavedSearch = (id: number) =>
+  request<JobSearchResult>(`/searches/${id}/run`, { method: "POST" });
+
+export const runAllSavedSearches = () => request<SavedSearchRunAll>("/searches/run-all", { method: "POST" });
+
 // ---------- conta do LinkedIn ----------
 
 export type LinkedInConnection = "desconectado" | "conectando" | "conectado";
@@ -401,3 +483,33 @@ export const deleteApplication = (id: number) =>
 // ---------- painel ----------
 
 export const getDashboard = () => request<Dashboard>("/dashboard");
+
+// ---------- catálogo de habilidades ----------
+
+export const listSkills = () => request<SkillEntry[]>("/skills");
+
+export const listSkillCategories = () => request<string[]>("/skills/categories");
+
+export const createSkill = (input: SkillCreateInput) =>
+  sendJson<SkillEntry>("POST", "/skills", input);
+
+export const updateSkill = (id: number, input: SkillUpdateInput) =>
+  sendJson<SkillEntry>("PATCH", `/skills/${id}`, input);
+
+export const deleteSkill = (id: number) =>
+  request<void>(`/skills/${id}`, { method: "DELETE" });
+
+export function getSkillSuggestions(jobId?: number, limit = 20): Promise<SkillSuggestion[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (jobId !== undefined) params.set("job_id", String(jobId));
+  return request<SkillSuggestion[]>(`/skills/suggestions?${params.toString()}`);
+}
+
+export function discoverSkillsWithAi(jobId?: number, limit = 12): Promise<SkillSuggestion[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (jobId !== undefined) params.set("job_id", String(jobId));
+  return request<SkillSuggestion[]>(`/skills/discover-ai?${params.toString()}`, { method: "POST" });
+}
+
+export const dismissSkillTerm = (term: string) =>
+  sendJson<void>("POST", "/skills/dismiss", { term });

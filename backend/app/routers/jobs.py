@@ -16,11 +16,18 @@ from app.models import (
     JobManual,
     JobSearch,
     JobSearchResult,
+    ReanalyzeAllResult,
     Resume,
     TailoredPdfInput,
 )
 from app.services.ai_review import AIReviewer, AIReviewError, AIReviewNotConfigured, AIReviewRateLimit, get_ai_reviewer
-from app.services.job_sources import SOURCE_DISPLAY_NAMES, ExternalJob, JobSourceError, MultiSourceJobClient
+from app.services.job_sources import (
+    SOURCE_DISPLAY_NAMES,
+    ExternalJob,
+    JobSourceError,
+    MultiSourceJobClient,
+    parse_city_uf,
+)
 from app.services.linkedin import (
     LinkedInBlocked,
     LinkedInClient,
@@ -30,10 +37,11 @@ from app.services.linkedin import (
     job_id_from_url,
 )
 from app.services.linkedin_browser import LinkedInBrowserClient, LinkedInLoginRequired, session
-from app.services.matching import analyze_job, delete_analyses
+from app.services.matching import analyze_job, delete_analyses, reanalyze_all_jobs
 from app.services.queries import applied_job_ids, job_list_item, resume_names
 from app.services.resume_pdf import render_resume_pdf, safe_pdf_filename
 from app.services.resume_tailor import ResumeTailor, get_resume_tailor
+from app.services.triage import Triage, dismiss
 
 router = APIRouter(prefix="/jobs", tags=["Vagas"])
 
@@ -117,10 +125,32 @@ def _save_and_analyze(session: Session, job: Job) -> Job:
     return job
 
 
+def _remove_job(session: Session, job: Job) -> None:
+    job_id = job.id
+    delete_analyses(session, job_id=job_id)
+    for application in session.exec(select(Application).where(Application.job_id == job_id)):
+        application.job_id = None  # a candidatura continua registrada
+        session.add(application)
+    session.delete(job)
+    session.commit()
+
+
 def _from_linkedin(item: LinkedInJob, source: str) -> Job:
     return Job(
         title=item.title, company=item.company, location=item.location, url=item.url,
         description=item.description, posted_at=item.posted_at, source=source,
+    )
+
+
+def _external_from_linkedin(item: LinkedInJob) -> ExternalJob:
+    return ExternalJob(
+        title=item.title,
+        company=item.company,
+        location=item.location,
+        url=item.url,
+        description=item.description,
+        posted_at=item.posted_at,
+        source="linkedin",
     )
 
 
@@ -139,6 +169,35 @@ def _from_external(item: ExternalJob, source: str | None = None) -> Job:
 def _is_supported_external_url(url: str) -> bool:
     host = urlparse(url.strip()).netloc.lower()
     return any(domain in host for domain in SUPPORTED_IMPORT_HOSTS)
+
+
+# Respondem por API: uma chamada traz muitas vagas, então cada uma busca a quantidade inteira.
+API_SOURCES = {"gupy", "remotive", "remoteok"}
+LINKEDIN_QUOTA = 15  # maior fonte para cidades como Recife; lê vaga por vaga, com pausas
+
+
+def _quota(source: str, sources: list[str], limit: int) -> int:
+    """Quantas vagas pedir a cada portal. Os que abrem vaga por vaga dividem a cota, para não ficar lento."""
+    if len(sources) == 1 or source in API_SOURCES:
+        return limit
+    if source == "linkedin":
+        return min(limit, LINKEDIN_QUOTA)
+    return min(limit, max(3, math.ceil(limit / len(sources)) + 2))
+
+
+def _search_linkedin(
+    linkedin: LinkedInClient | LinkedInBrowserClient, body: JobSearch, quota: int
+) -> list[ExternalJob]:
+    """Em "Remoto + presencial" com cidade, busca na cidade e depois vagas remotas do Brasil inteiro."""
+    city_slug, _ = parse_city_uf(body.location)
+    if body.mode != "todos" or not city_slug:
+        items = linkedin.search(body.term, body.location, body.period, body.mode, quota)
+        return [_external_from_linkedin(item) for item in items]
+    local = linkedin.search(body.term, body.location, body.period, "todos", math.ceil(quota / 2))
+    remaining = quota - len(local)
+    remote = linkedin.search(body.term, "Brasil", body.period, "remoto", remaining) if remaining > 0 else []
+    unique = {item.url: item for item in [*local, *remote]}
+    return [_external_from_linkedin(item) for item in unique.values()]
 
 
 def _interleave(groups: list[list[ExternalJob]], limit: int) -> list[ExternalJob]:
@@ -226,16 +285,15 @@ def import_job_from_url(
     return _detail(session, _save_and_analyze(session, _from_external(external)))
 
 
-@router.post("/search", response_model=JobSearchResult)
-def search_linkedin(
+def run_search(
     body: JobSearch,
-    session: Session = Depends(get_session),
-    linkedin: LinkedInClient = Depends(get_linkedin_client),
-    multi_client: MultiSourceJobClient = Depends(get_multi_source_client),
-):
-    """Busca vagas nos portais selecionados, salva as novas e analisa cada uma contra todos os currículos."""
+    session: Session,
+    linkedin: LinkedInClient | LinkedInBrowserClient,
+    multi_client: MultiSourceJobClient,
+) -> JobSearchResult:
+    """Busca nos portais, tira as vagas descartadas/repetidas/excluídas, salva as novas e analisa cada uma."""
     sources = list(dict.fromkeys(body.sources))
-    per_source = body.limit if len(sources) == 1 else max(2, min(body.limit, math.ceil(body.limit / len(sources)) + 1))
+    triage = Triage(session, body.exclude)
 
     groups: list[list[ExternalJob]] = []
     by_source: dict[str, int] = {source: 0 for source in sources}
@@ -243,42 +301,35 @@ def search_linkedin(
     single_linkedin_error: LinkedInError | None = None
 
     for source in sources:
-        if source == "linkedin":
-            try:
-                items = linkedin.search(body.term, body.location, body.period, body.remote, per_source)
-                ext = [
-                    ExternalJob(
-                        title=item.title,
-                        company=item.company,
-                        location=item.location,
-                        url=item.url,
-                        description=item.description,
-                        posted_at=item.posted_at,
-                        source="linkedin",
-                    )
-                    for item in items
-                ]
-                by_source[source] = len(ext)
-                groups.append(ext)
-            except LinkedInError as exc:
-                if len(sources) == 1:
-                    single_linkedin_error = exc
-                else:
-                    warnings.append(f"LinkedIn: {exc}")
-        else:
-            try:
+        quota = _quota(source, sources, body.limit)
+        try:
+            if source == "linkedin":
+                ext = _search_linkedin(linkedin, body, quota)
+            else:
                 ext = multi_client.search_source(
                     source,
                     term=body.term,
                     location=body.location,
                     period=body.period,
-                    remote=body.remote,
-                    limit=per_source,
+                    work_mode=body.mode,
+                    limit=quota,
                 )
-                by_source[source] = len(ext)
-                groups.append(ext)
-            except JobSourceError as exc:
-                warnings.append(f"{SOURCE_DISPLAY_NAMES.get(source, source)}: {exc}")
+        except LinkedInError as exc:
+            if len(sources) == 1:
+                single_linkedin_error = exc
+            else:
+                warnings.append(f"LinkedIn: {exc}")
+            continue
+        except JobSourceError as exc:
+            warnings.append(f"{SOURCE_DISPLAY_NAMES.get(source, source)}: {exc}")
+            continue
+        kept = [
+            item
+            for item in ext
+            if len(item.description) >= MIN_DESCRIPTION and triage.accept(item.title, item.company, item.url)
+        ]
+        by_source[source] = len(kept)
+        groups.append(kept)
 
     if single_linkedin_error is not None:
         raise _linkedin_http_error(single_linkedin_error)
@@ -288,26 +339,37 @@ def search_linkedin(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, " · ".join(warnings))
 
     jobs: list[Job] = []
-    created = 0
+    new_ids: list[int] = []
     for item in found:
-        if len(item.description) < MIN_DESCRIPTION:
-            continue
-        job = _find_by_url(session, item.url)
+        job = _find_by_url(session, item.url) or triage.saved_twin(item.title, item.company)
         if job is None:
             job = _save_and_analyze(session, _from_external(item))
-            created += 1
+            new_ids.append(job.id)
         jobs.append(job)
 
     jobs.sort(key=lambda j: -(j.best_score or 0))
     names, applied = resume_names(session), applied_job_ids(session)
     return JobSearchResult(
-        found=len(found),
-        created=created,
-        already_saved=len(jobs) - created,
+        found=len(jobs),
+        created=len(new_ids),
+        already_saved=len(jobs) - len(new_ids),
         jobs=[job_list_item(j, names, applied) for j in jobs],
         by_source=by_source,
         warnings=warnings,
+        new_ids=new_ids,
+        skipped=triage.skipped,
     )
+
+
+@router.post("/search", response_model=JobSearchResult)
+def search_jobs(
+    body: JobSearch,
+    session: Session = Depends(get_session),
+    linkedin: LinkedInClient = Depends(get_linkedin_client),
+    multi_client: MultiSourceJobClient = Depends(get_multi_source_client),
+):
+    """Busca vagas nos portais selecionados, salva as novas e analisa cada uma contra todos os currículos."""
+    return run_search(body, session, linkedin, multi_client)
 
 
 @router.get("", response_model=list[JobListItem])
@@ -315,6 +377,13 @@ def list_jobs(session: Session = Depends(get_session)):
     names, applied = resume_names(session), applied_job_ids(session)
     jobs = session.exec(select(Job).order_by(Job.created_at.desc())).all()
     return [job_list_item(j, names, applied) for j in jobs]
+
+
+@router.post("/reanalyze-all", response_model=ReanalyzeAllResult)
+def reanalyze_all(session: Session = Depends(get_session)):
+    """Recalcula a compatibilidade de todas as vagas salvas com o catálogo atual de skills."""
+    jobs_count, resumes_count = reanalyze_all_jobs(session)
+    return ReanalyzeAllResult(jobs_reanalyzed=jobs_count, resumes_count=resumes_count)
 
 
 @router.get("/{job_id}", response_model=JobDetail)
@@ -421,10 +490,12 @@ def tailored_resume_pdf(
 
 @router.delete("/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_job(job_id: int, session: Session = Depends(get_session)):
+    _remove_job(session, _get_job_or_404(session, job_id))
+
+
+@router.post("/{job_id}/dismiss", status_code=status.HTTP_204_NO_CONTENT)
+def dismiss_job(job_id: int, session: Session = Depends(get_session)):
+    """Descarta a vaga: some da lista e não volta nas próximas buscas."""
     job = _get_job_or_404(session, job_id)
-    delete_analyses(session, job_id=job_id)
-    for application in session.exec(select(Application).where(Application.job_id == job_id)):
-        application.job_id = None  # a candidatura continua registrada
-        session.add(application)
-    session.delete(job)
-    session.commit()
+    dismiss(session, job)
+    _remove_job(session, job)

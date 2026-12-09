@@ -18,7 +18,7 @@ const nunito = Nunito({
 });
 
 export const metadata: Metadata = {
-  title: "Automação Currículo",
+  title: "JobPilot",
   description: "Compare seus currículos com vagas, saiba qual enviar e acompanhe suas candidaturas.",
 };
 

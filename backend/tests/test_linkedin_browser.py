@@ -71,9 +71,11 @@ def test_parse_logged_posting_sem_descricao_falha():
 
 
 def test_search_url_com_filtros():
-    url = search_url("python", "recife", "24h", remote=True)
+    url = search_url("python", "recife", "24h", work_mode="remoto")
     assert "keywords=python" in url and "location=recife" in url
     assert "f_TPR=r86400" in url and "f_WT=2" in url
+    assert "f_WT=1%2C3" in search_url("python", "recife", "7d", work_mode="presencial")
+    assert "f_WT" not in search_url("python", "recife", "7d", work_mode="todos")
 
 
 def test_status_comeca_desconectado(client):

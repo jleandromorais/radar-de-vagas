@@ -96,7 +96,7 @@ def test_search_traz_descricoes_e_respeita_limite():
         "seeMoreJobPostings": FakeResponse(200, SEARCH_HTML),
         "jobPosting/": FakeResponse(200, POSTING_HTML),
     })
-    jobs = LinkedInClient(http, pause=0).search("analista de bi", "Recife", period="24h", remote=True, limit=1)
+    jobs = LinkedInClient(http, pause=0).search("analista de bi", "Recife", period="24h", work_mode="remoto", limit=1)
     assert len(jobs) == 1 and jobs[0].description
     params = http.calls[0][1]
     assert params["f_TPR"] == "r86400" and params["f_WT"] == "2" and params["start"] == 0

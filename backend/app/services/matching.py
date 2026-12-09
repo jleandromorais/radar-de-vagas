@@ -3,17 +3,27 @@ from sqlmodel import Session, delete, select
 
 from app.models import Analysis, Job, Resume
 from app.services.ats import analyze
+from app.services.skill_catalog import load_skill_catalog
 
 
-def analyze_job(session: Session, job: Job, resumes: list[Resume] | None = None) -> list[Analysis]:
-    """Refaz a análise da vaga contra todos os currículos e atualiza o melhor currículo da vaga."""
-    if resumes is None:
-        resumes = list(session.exec(select(Resume)))
+def _analyze_job_with_catalog(
+    session: Session,
+    job: Job,
+    resumes: list[Resume],
+    skill_aliases: dict[str, list[str]],
+    skill_category: dict[str, str],
+) -> list[Analysis]:
     old = {a.resume_id: a for a in session.exec(select(Analysis).where(Analysis.job_id == job.id))}
 
     analyses = []
     for resume in resumes:
-        details = analyze(job.description, resume.text, job.title)
+        details = analyze(
+            job.description,
+            resume.text,
+            job.title,
+            skill_aliases=skill_aliases,
+            skill_category=skill_category,
+        )
         analysis = old.get(resume.id) or Analysis(job_id=job.id, resume_id=resume.id, score=0)
         analysis.score = details["score"]
         analysis.details = details
@@ -24,17 +34,44 @@ def analyze_job(session: Session, job: Job, resumes: list[Resume] | None = None)
     job.best_resume_id = best.resume_id if best else None
     job.best_score = best.score if best else None
     session.add(job)
+    return analyses
+
+
+def analyze_job(session: Session, job: Job, resumes: list[Resume] | None = None) -> list[Analysis]:
+    """Refaz a análise da vaga contra todos os currículos e atualiza o melhor currículo da vaga."""
+    if resumes is None:
+        resumes = list(session.exec(select(Resume)))
+    skill_aliases, skill_category = load_skill_catalog(session)
+    analyses = _analyze_job_with_catalog(session, job, resumes, skill_aliases, skill_category)
     session.commit()
     for a in analyses:
         session.refresh(a)
     return analyses
 
 
+def reanalyze_all_jobs(session: Session) -> tuple[int, int]:
+    """Recalcula todas as vagas salvas contra todos os currículos usando o catálogo atual de skills."""
+    resumes = list(session.exec(select(Resume)))
+    jobs = list(session.exec(select(Job)))
+    skill_aliases, skill_category = load_skill_catalog(session)
+    for job in jobs:
+        _analyze_job_with_catalog(session, job, resumes, skill_aliases, skill_category)
+    session.commit()
+    return len(jobs), len(resumes)
+
+
 def analyze_resume_against_all_jobs(session: Session, resume: Resume) -> None:
     """Quando entra um currículo novo, todas as vagas salvas ganham a análise dele."""
+    skill_aliases, skill_category = load_skill_catalog(session)
     for job in session.exec(select(Job)).all():
         analysis = Analysis(job_id=job.id, resume_id=resume.id, score=0)
-        details = analyze(job.description, resume.text, job.title)
+        details = analyze(
+            job.description,
+            resume.text,
+            job.title,
+            skill_aliases=skill_aliases,
+            skill_category=skill_category,
+        )
         analysis.score = details["score"]
         analysis.details = details
         session.add(analysis)

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/Button";
-import { Checkbox, Field, Input, Select, Textarea } from "@/components/Field";
+import { Field, Input, Select, Textarea } from "@/components/Field";
 import { ErrorMessage } from "@/components/Feedback";
 import { IconPlus, IconSearch } from "@/components/icons";
 import { RadarLoader } from "@/components/RadarLoader";
@@ -12,18 +12,26 @@ import { useToast } from "@/components/Toast";
 import {
   ApiError,
   createManualJob,
+  createSavedSearch,
   errorMessage,
   importJobFromUrl,
+  listSavedSearches,
+  runAllSavedSearches,
+  runSavedSearch,
   searchJobs,
   getLinkedInStatus,
   type JobDetail,
+  type JobSearchInput,
   type JobSearchPeriod,
   type JobSearchResult,
+  type SavedSearch,
   type SearchSource,
+  type WorkMode,
 } from "@/lib/api";
 import { SOURCE_LABELS } from "@/lib/format";
 import { useResource } from "@/lib/useResource";
 import { LinkedInConnect } from "./LinkedInConnect";
+import { SavedSearches } from "./SavedSearches";
 
 type Mode = "search" | "link" | "colar";
 
@@ -31,6 +39,7 @@ const MAX_MULTI_SITE = 100;
 const MAX_LINKEDIN_LOGGED = 30; // limite por busca quando só o LinkedIn logado está selecionado
 
 const SOURCE_OPTIONS: { id: SearchSource; label: string; tag: string }[] = [
+  { id: "gupy", label: "Gupy", tag: "BR · mais vagas" },
   { id: "vagas", label: "Vagas.com", tag: "BR" },
   { id: "catho", label: "Catho", tag: "BR" },
   { id: "programathor", label: "ProgramaThor", tag: "Tech BR" },
@@ -39,11 +48,17 @@ const SOURCE_OPTIONS: { id: SearchSource; label: string; tag: string }[] = [
   { id: "linkedin", label: "LinkedIn", tag: "Conta / Público" },
 ];
 
-const DEFAULT_SOURCES: SearchSource[] = ["vagas", "catho", "programathor", "remotive"];
+const DEFAULT_SOURCES: SearchSource[] = ["gupy", "vagas", "catho", "programathor", "remotive", "remoteok"];
+
+const WORK_MODES: { id: WorkMode; label: string }[] = [
+  { id: "todos", label: "Remoto + presencial" },
+  { id: "presencial", label: "Só presencial" },
+  { id: "remoto", label: "Só remoto" },
+];
 
 const PASTE_TIP = "Dica: abra a vaga no navegador, copie a descrição e use a aba “Colar descrição”.";
 
-export function AddJob({ onAdded }: { onAdded: () => void }) {
+export function AddJob({ onAdded }: { onAdded: (result: JobSearchResult) => void }) {
   const [mode, setMode] = useState<Mode>("search");
   return (
     <Tabs<Mode>
@@ -65,16 +80,19 @@ function JobError({ error }: { error: unknown }) {
   return <ErrorMessage message={errorMessage(error)}>{blocked && PASTE_TIP}</ErrorMessage>;
 }
 
-function SearchForm({ onAdded }: { onAdded: () => void }) {
+function SearchForm({ onAdded }: { onAdded: (result: JobSearchResult) => void }) {
   const [term, setTerm] = useState("");
   const [location, setLocation] = useState("Brasil");
-  const [period, setPeriod] = useState<JobSearchPeriod>("7d");
-  const [remote, setRemote] = useState(false);
-  const [limit, setLimit] = useState(10);
+  const [period, setPeriod] = useState<JobSearchPeriod>("30d");
+  const [workMode, setWorkMode] = useState<WorkMode>("todos");
+  const [limit, setLimit] = useState(30);
   const [sources, setSources] = useState<SearchSource[]>(DEFAULT_SOURCES);
+  const [exclude, setExclude] = useState("");
   const [lastResult, setLastResult] = useState<JobSearchResult | null>(null);
   const linkedin = useResource(getLinkedInStatus);
+  const saved = useResource(listSavedSearches);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const toast = useToast();
   const usesLinkedIn = sources.includes("linkedin");
@@ -95,28 +113,41 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
     setSources(SOURCE_OPTIONS.map((option) => option.id));
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function currentInput(): JobSearchInput {
+    return {
+      term: term.trim(),
+      location: location.trim(),
+      period,
+      work_mode: workMode,
+      limit: Math.min(limit, maxLimit),
+      sources,
+      exclude: exclude.trim() ? [exclude] : [],
+    };
+  }
+
+  function loadSearch(search: SavedSearch) {
+    setTerm(search.term);
+    setLocation(search.location);
+    setPeriod(search.period);
+    setWorkMode(search.work_mode);
+    setLimit(search.limit);
+    setSources(search.sources);
+    setExclude(search.exclude.join(", "));
+  }
+
+  /** Roda uma busca (formulário, busca salva ou todas) e mostra o resultado. */
+  async function run(search: () => Promise<JobSearchResult>) {
     setBusy(true);
     setError(null);
     setLastResult(null);
     try {
-      const result = await searchJobs({
-        term: term.trim(),
-        location: location.trim(),
-        period,
-        remote,
-        limit: Math.min(limit, maxLimit),
-        sources,
-      });
+      const result = await search();
       setLastResult(result);
       if (result.found > 0) {
-        toast(
-          "success",
-          `Encontradas ${result.found} · novas ${result.created} · já salvas ${result.already_saved}.`,
-        );
+        toast("success", `${result.created} vagas novas · ${result.already_saved} já vistas.`);
       }
-      onAdded();
+      onAdded(result);
+      saved.reload();
     } catch (err) {
       setError(err);
     } finally {
@@ -124,8 +155,37 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
     }
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    run(() => searchJobs(currentInput()));
+  }
+
+  async function saveSearch() {
+    if (term.trim().length < 2) {
+      toast("error", "Preencha o cargo ou termo antes de salvar a busca.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const created = await createSavedSearch(currentInput());
+      toast("success", `Busca “${created.name}” salva.`);
+      saved.reload();
+    } catch (err) {
+      toast("error", errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
+      <SavedSearches
+        resource={saved}
+        busy={busy}
+        onLoad={loadSearch}
+        onRun={(search) => run(() => runSavedSearch(search.id))}
+        onRunAll={() => run(async () => (await runAllSavedSearches()).result)}
+      />
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold uppercase tracking-widest text-medium">Portais de busca</span>
@@ -188,12 +248,46 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
             onChange={(e) => setLimit(Math.min(maxLimit, Math.max(1, Number(e.target.value) || 1)))}
           />
         </Field>
+        <Field
+          label="Excluir do título"
+          hint="Separe por vírgula. A vaga com qualquer uma dessas palavras no título é ignorada."
+          className="sm:col-span-2 lg:col-span-6"
+        >
+          <Input value={exclude} onChange={(e) => setExclude(e.target.value)} placeholder="sênior, pleno, java, php" />
+        </Field>
       </fieldset>
       <div className="flex flex-wrap items-center gap-4">
-        <Checkbox label="Só vagas remotas" checked={remote} disabled={busy} onChange={(e) => setRemote(e.target.checked)} />
-        <Button type="submit" variant="primary" icon={<IconSearch />} busy={busy}>
-          {busy ? "Buscando" : "Buscar vagas"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Modalidade">
+          <span className="mr-1 text-xs font-semibold uppercase tracking-widest text-medium">Modalidade</span>
+          {WORK_MODES.map((option) => {
+            const active = workMode === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={busy}
+                onClick={() => setWorkMode(option.id)}
+                className={`rounded-full border-[1.5px] px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? "border-primary bg-primary/15 text-on-main"
+                    : "border-border bg-low-alpha text-medium hover:border-primary/50 hover:text-on-main"
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="primary" icon={<IconSearch />} busy={busy}>
+            {busy ? "Buscando" : "Buscar vagas"}
+          </Button>
+          <Button icon={<IconPlus />} busy={saving} disabled={busy} onClick={saveSearch}>
+            Salvar busca
+          </Button>
+        </div>
       </div>
       {busy && (
         <RadarLoader
@@ -216,9 +310,14 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
         >
           <p className="font-semibold">
             {lastResult.found > 0
-              ? `Última busca: ${lastResult.found} encontradas (${lastResult.created} novas, ${lastResult.already_saved} já salvas).`
-              : "Nenhuma vaga encontrada com esses filtros (a lista abaixo mostra apenas as vagas salvas anteriormente)."}
+              ? `Última busca: ${lastResult.found} encontradas (${lastResult.created} novas, ${lastResult.already_saved} já vistas).`
+              : "Nenhuma vaga encontrada com esses filtros."}
           </p>
+          {lastResult.skipped > 0 && (
+            <p className="text-medium">
+              {lastResult.skipped} ignoradas: já descartadas por você, repetidas entre portais ou com palavra excluída.
+            </p>
+          )}
           {lastResult.by_source && Object.keys(lastResult.by_source).length > 0 && (
             <p className="text-medium">
               Por portal:{" "}
@@ -231,7 +330,7 @@ function SearchForm({ onAdded }: { onAdded: () => void }) {
             <p className="text-medium">
               Dica: em cidades específicas o volume dos últimos 7 dias nos portais abertos pode ser baixo — tente mudar
               “Publicadas em” para <strong>Últimos 30 dias</strong>, ativar o portal <strong>LinkedIn</strong> ou
-              marcar <strong>Só vagas remotas</strong>.
+              escolher a modalidade <strong>Remoto + presencial</strong>.
             </p>
           )}
           {lastResult.warnings && lastResult.warnings.length > 0 && (

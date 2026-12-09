@@ -74,10 +74,15 @@ def _count_term(norm_text: str, term: str) -> int:
 
 # ---------- extração ----------
 
-def find_skills(norm_text: str, squashed: str | None = None) -> dict[str, int]:
+def find_skills(
+    norm_text: str,
+    squashed: str | None = None,
+    skill_aliases: dict[str, list[str]] | None = None,
+) -> dict[str, int]:
     """Retorna {habilidade: nº de menções}. Usa o texto 'espremido' para pegar 'power-bi', 'node js'..."""
+    aliases_map = skill_aliases if skill_aliases is not None else SKILL_ALIASES
     found: dict[str, int] = {}
-    for skill, aliases in SKILL_ALIASES.items():
+    for skill, aliases in aliases_map.items():
         count = sum(_count_term(norm_text, a) for a in aliases)
         if not count and squashed is not None:
             count = sum(1 for a in aliases if len(_squash(a)) >= 5 and _squash(a) in squashed)
@@ -86,7 +91,7 @@ def find_skills(norm_text: str, squashed: str | None = None) -> dict[str, int]:
     return found
 
 
-def extract_keywords(norm_job: str, top: int = 15) -> list[str]:
+def extract_keywords(norm_job: str, top: int = 15, all_aliases: set[str] | None = None) -> list[str]:
     """Termos (1 e 2 palavras) mais frequentes da vaga, sem stopwords nem habilidades do dicionário."""
     try:
         vec = CountVectorizer(ngram_range=(1, 2), stop_words=STOPWORDS_LIST, token_pattern=TOKEN_PATTERN)
@@ -94,12 +99,13 @@ def extract_keywords(norm_job: str, top: int = 15) -> list[str]:
     except ValueError:  # texto vazio
         return []
     terms = vec.get_feature_names_out()
+    aliases_set = all_aliases if all_aliases is not None else ALL_ALIASES
     # palavras que são pedaço de uma habilidade citada na vaga ("power" de "power bi") já contam em skills
-    skill_words = {w for a in ALL_ALIASES if " " in a and contains_term(norm_job, a) for w in a.split()}
+    skill_words = {w for a in aliases_set if " " in a and contains_term(norm_job, a) for w in a.split()}
     candidates = []
     for term, count in zip(terms, counts, strict=True):
         words = term.split()
-        if term in ALL_ALIASES or any(w in ALL_ALIASES or w in skill_words or w in KEYWORD_IGNORE for w in words):
+        if term in aliases_set or any(w in aliases_set or w in skill_words or w in KEYWORD_IGNORE for w in words):
             continue
         if len(term) < 4 or term.isdigit():
             continue
@@ -203,18 +209,33 @@ def verdict(score: float) -> dict:
 
 # ---------- análise principal ----------
 
-def analyze(job_text: str, resume_text: str, job_title: str | None = None) -> dict:
+def analyze(
+    job_text: str,
+    resume_text: str,
+    job_title: str | None = None,
+    *,
+    skill_aliases: dict[str, list[str]] | None = None,
+    skill_category: dict[str, str] | None = None,
+) -> dict:
+    aliases_map = skill_aliases if skill_aliases is not None else SKILL_ALIASES
+    category_map = skill_category if skill_category is not None else SKILL_CATEGORY
+    all_aliases = (
+        ALL_ALIASES
+        if skill_aliases is None
+        else {alias for aliases in aliases_map.values() for alias in aliases}
+    )
+
     norm_job = normalize(f"{job_title or ''} {job_text}")
     norm_resume = normalize(resume_text)
     squashed_resume = _squash(norm_resume)
 
-    job_skills = find_skills(norm_job)
-    resume_skills = find_skills(norm_resume, squashed_resume)
+    job_skills = find_skills(norm_job, skill_aliases=aliases_map)
+    resume_skills = find_skills(norm_resume, squashed_resume, skill_aliases=aliases_map)
     matched_skills = sorted(job_skills, key=lambda s: -job_skills[s])
     missing_skills = [s for s in matched_skills if s not in resume_skills]
     matched_skills = [s for s in matched_skills if s in resume_skills]
 
-    keywords = extract_keywords(norm_job)
+    keywords = extract_keywords(norm_job, all_aliases=all_aliases)
     kw_matched = [k for k in keywords if keyword_in_resume(k, norm_resume)]
     kw_missing = [k for k in keywords if k not in kw_matched]
 
@@ -244,8 +265,8 @@ def analyze(job_text: str, resume_text: str, job_title: str | None = None) -> di
         "components": {k: round(v * 100, 1) for k, v in components.items()},
         "weights": {k: round(w * 100) for k, w in weights.items()},
         "skills": {
-            "matched": [{"name": s, "category": SKILL_CATEGORY[s]} for s in matched_skills],
-            "missing": [{"name": s, "category": SKILL_CATEGORY[s]} for s in missing_skills],
+            "matched": [{"name": s, "category": category_map.get(s, "Outros")} for s in matched_skills],
+            "missing": [{"name": s, "category": category_map.get(s, "Outros")} for s in missing_skills],
             "extra_in_resume": sorted(s for s in resume_skills if s not in job_skills),
         },
         "keywords": {"matched": kw_matched, "missing": kw_missing},

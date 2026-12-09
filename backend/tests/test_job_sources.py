@@ -9,8 +9,8 @@ from app.services.job_sources import (
     _matches_location,
     _matches_period,
     _matches_term,
-    _parse_city_uf,
     parse_catho_links,
+    parse_city_uf,
     parse_jsonld_job,
     parse_programathor_links,
     parse_remoteok_jobs,
@@ -38,7 +38,7 @@ class FakeMultiSource:
         self.failing = failing or set()
 
     def search_source(
-        self, source: str, *, term: str, location: str, period: str = "7d", remote: bool = False, limit: int = 10
+        self, source: str, *, term: str, location: str, period: str = "7d", work_mode: str = "todos", limit: int = 10
     ) -> list[ExternalJob]:
         if source in self.failing:
             raise JobSourceError(f"falha simulada em {source}")
@@ -46,7 +46,7 @@ class FakeMultiSource:
             ExternalJob(
                 title=f"Dev Python ({source})",
                 company=f"Empresa {source}",
-                location="Remoto" if remote else "Recife, PE",
+                location="Remoto" if work_mode == "remoto" else "Recife, PE",
                 url=f"https://{source}.example.com/vaga/1",
                 description=JOB_BI,
                 source=source,
@@ -167,13 +167,13 @@ def test_importar_link_de_portal_externo(client):
 
 
 def test_filtros_de_cidade_periodo_e_termo():
-    assert _parse_city_uf("recife") == ("recife", "pe")
-    assert _parse_city_uf("São Paulo, SP") == ("sao-paulo", "sp")
-    assert _parse_city_uf("Brasil") == (None, None)
+    assert parse_city_uf("recife") == ("recife", "pe")
+    assert parse_city_uf("São Paulo, SP") == ("sao-paulo", "sp")
+    assert parse_city_uf("Brasil") == (None, None)
 
-    assert _matches_location("Recife, PE", "recife", remote_only=False)
-    assert not _matches_location("São Paulo, SP", "recife", remote_only=False)
-    assert not _matches_location("Remoto (US Only)", "recife", remote_only=False)
+    assert _matches_location("Recife, PE", "recife")
+    assert not _matches_location("São Paulo, SP", "recife")
+    assert not _matches_location("Remoto (US Only)", "recife")
 
     ref = date(2026, 12, 7)
     assert _matches_period("2026-12-07", "24h", today=ref)
@@ -186,3 +186,111 @@ def test_filtros_de_cidade_periodo_e_termo():
     assert _matches_term("Desenvolvedor Python com FastAPI", "python junior", title="Desenvolvedor Python")
     assert not _matches_term("Analista Administrativo Júnior", "python junior", title="Analista Administrativo Júnior")
     assert not _matches_term("Desenvolvedor Python Sênior", "python junior", title="Desenvolvedor Python Sênior")
+
+
+def test_filtro_junior_descarta_pleno_e_lideranca():
+    for title in ("Analista de Segurança Pleno", "Tech Lead Python", "Head de Dados", "Engineering Manager"):
+        assert not _matches_term(f"{title}. Requisitos: Python.", "python jr", title=title)
+    assert _matches_term("Estágio em Dados. Python e SQL.", "python jr", title="Estágio em Dados")
+
+
+def test_termo_so_na_descricao_exige_titulo_de_tecnologia():
+    descricao = "Conhecimentos em Power BI, SQL ou Python."
+    assert not _matches_term(descricao, "python", title="Gestor de Tráfego")
+    assert not _matches_term(descricao, "python", title="Analista de Controladoria")
+    assert _matches_term(descricao, "python", title="Desenvolvedor Back-end")
+    assert _matches_term(descricao, "python", title="Analista de Sistemas")
+    assert _matches_term(descricao, "python", title="Python Developer")
+
+
+def test_modalidade_de_trabalho():
+    # todos: presencial na cidade + remoto aberto ao Brasil
+    assert _matches_location("Recife, PE", "recife", "todos")
+    assert _matches_location("Remoto", "recife", "todos")
+    assert _matches_location("Remoto (LATAM)", "recife", "todos")
+    assert not _matches_location("Remoto (USA Only)", "recife", "todos")
+    assert not _matches_location("São Paulo, SP", "recife", "todos")
+    # presencial: só na cidade, nada remoto
+    assert _matches_location("Recife, PE", "recife", "presencial")
+    assert not _matches_location("Remoto", "recife", "presencial")
+    assert not _matches_location("Home office", "", "presencial")
+    # remoto: só remoto, qualquer cidade
+    assert _matches_location("Remoto", "recife", "remoto")
+    assert not _matches_location("Recife, PE", "recife", "remoto")
+
+
+class RecordingMultiSource(FakeMultiSource):
+    def __init__(self):
+        super().__init__()
+        self.modes: list[str] = []
+
+    def search_source(self, source: str, **kwargs) -> list[ExternalJob]:
+        self.modes.append(kwargs["work_mode"])
+        return super().search_source(source, **kwargs)
+
+
+def test_busca_envia_modalidade_para_os_portais(client):
+    fake = RecordingMultiSource()
+    app.dependency_overrides[get_multi_source_client] = lambda: fake
+    try:
+        body = {"term": "python", "location": "Recife", "sources": ["vagas"], "limit": 1}
+        for extra in ({}, {"work_mode": "presencial"}, {"work_mode": "remoto"}, {"remote": True}):
+            assert client.post("/jobs/search", json={**body, **extra}).status_code == 200
+        assert fake.modes == ["todos", "presencial", "remoto", "remoto"]
+    finally:
+        app.dependency_overrides.pop(get_multi_source_client, None)
+
+
+def test_gupy_converte_vagas_e_aplica_filtros():
+    from app.services.job_sources import gupy_queries, parse_gupy_jobs
+
+    payload = {
+        "data": [
+            {
+                "name": "Desenvolvedor Backend Júnior",
+                "jobUrl": "https://acme.gupy.io/job/1",
+                "description": "<p>Python, FastAPI e SQL.</p>",
+                "careerPageName": "ACME",
+                "city": "Recife",
+                "state": "Pernambuco",
+                "workplaceType": "hybrid",
+                "publishedDate": "2026-12-05T10:00:00Z",
+            },
+            {
+                "name": "Desenvolvedor Backend Sênior",
+                "jobUrl": "https://acme.gupy.io/job/2",
+                "description": "Python",
+                "workplaceType": "remote",
+                "publishedDate": "2026-12-05T10:00:00Z",
+            },
+            {
+                "name": "Desenvolvedor Java Júnior",
+                "jobUrl": "https://acme.gupy.io/job/3",
+                "description": "Java e Spring",
+                "workplaceType": "remote",
+                "publishedDate": "2026-12-05T10:00:00Z",
+            },
+            {
+                "name": "Desenvolvedor Python Júnior",
+                "jobUrl": "https://acme.gupy.io/job/4",
+                "description": "Python",
+                "workplaceType": "remote",
+                "publishedDate": "2026-10-01T10:00:00Z",  # fora do período
+            },
+        ]
+    }
+    jobs = parse_gupy_jobs(payload, "python jr", "30d", today=date(2026, 12, 9))
+    assert [(j.title, j.company, j.location, j.source) for j in jobs] == [
+        ("Desenvolvedor Backend Júnior", "ACME", "Recife, Pernambuco (híbrido)", "gupy")
+    ]
+    assert jobs[0].description == "Python, FastAPI e SQL."
+
+    # Tecnologia: busca também pelos cargos; cargo: busca só por ele. Nível sai da consulta.
+    assert gupy_queries("python jr")[0] == "python" and "desenvolvedor" in gupy_queries("python jr")
+    assert gupy_queries("desenvolvedor backend junior") == ["desenvolvedor backend"]
+
+
+def test_filtro_junior_reconhece_outros_niveis():
+    for title in ("Desenvolvedor PL - Segurança", "Data Science | Mid", "Desenvolvedor II"):
+        assert not _matches_term(f"{title} python", "python jr", title=title)
+    assert _matches_term("Desenvolvedor PL/SQL Júnior python", "python jr", title="Desenvolvedor PL/SQL Júnior")

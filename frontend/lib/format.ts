@@ -29,6 +29,7 @@ export const SOURCE_LABELS: Record<JobSource, string> = {
   manual: "Colada",
   url: "Link",
   linkedin: "LinkedIn",
+  gupy: "Gupy",
   vagas: "Vagas.com",
   catho: "Catho",
   programathor: "ProgramaThor",

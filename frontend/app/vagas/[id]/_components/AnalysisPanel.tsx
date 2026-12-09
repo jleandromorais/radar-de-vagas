@@ -1,12 +1,21 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Card } from "@/components/Card";
 import { Chip, ChipList } from "@/components/Chip";
-import { IconAlert, IconCheck, IconX } from "@/components/icons";
+import { IconAlert, IconCheck, IconPlus, IconX } from "@/components/icons";
 import { ScoreBar } from "@/components/ScoreBar";
 import { ScoreRing } from "@/components/ScoreRing";
-import type { AnalysisDetails, AnalysisRead, ComponentKey } from "@/lib/api";
+import { useToast } from "@/components/Toast";
+import {
+  analyzeJob,
+  createSkill,
+  errorMessage,
+  type AnalysisDetails,
+  type AnalysisRead,
+  type ComponentKey,
+  type JobDetail,
+} from "@/lib/api";
 import { COMPONENT_LABELS, plural } from "@/lib/format";
 import { AiReviewSection } from "./AiReviewSection";
 import { EditSuggestions } from "./EditSuggestions";
@@ -17,9 +26,10 @@ type AnalysisPanelProps = {
   jobId: number;
   analysis: AnalysisRead;
   onAnalysisUpdated: (updated: AnalysisRead) => void;
+  onJobUpdated: (updated: JobDetail) => void;
 };
 
-export function AnalysisPanel({ jobId, analysis, onAnalysisUpdated }: AnalysisPanelProps) {
+export function AnalysisPanel({ jobId, analysis, onAnalysisUpdated, onJobUpdated }: AnalysisPanelProps) {
   const { details } = analysis;
   return (
     <div className="space-y-6">
@@ -39,7 +49,7 @@ export function AnalysisPanel({ jobId, analysis, onAnalysisUpdated }: AnalysisPa
       </Card>
       <div className="grid gap-6 xl:grid-cols-2">
         <Skills details={details} />
-        <Keywords details={details} />
+        <Keywords jobId={jobId} details={details} onJobUpdated={onJobUpdated} />
       </div>
       <Checklist details={details} />
       <EditSuggestions suggestions={details.suggestions} />
@@ -122,17 +132,105 @@ function Skills({ details }: { details: AnalysisDetails }) {
   );
 }
 
-function Keywords({ details }: { details: AnalysisDetails }) {
+function formatSkillName(term: string): string {
+  if (term.length <= 4 && /^[a-z]+$/i.test(term)) return term.toUpperCase();
+  return term
+    .split(" ")
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ""))
+    .join(" ");
+}
+
+function PromotableKeywords({
+  items,
+  tone,
+  empty,
+  busyTerm,
+  onPromote,
+}: {
+  items: string[];
+  tone: "missing" | "match";
+  empty: string;
+  busyTerm: string | null;
+  onPromote: (term: string) => void;
+}) {
+  if (items.length === 0) return <p className="text-sm text-medium">{empty}</p>;
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {items.map((term, index) => (
+        <li key={term}>
+          <Chip tone={tone} index={index}>
+            <span>{term}</span>
+            <button
+              type="button"
+              disabled={busyTerm !== null}
+              onClick={() => onPromote(term)}
+              title={`Adicionar "${term}" ao catálogo de habilidades e reanalisar`}
+              aria-label={`Adicionar ${term} ao catálogo de habilidades`}
+              className="ml-1 inline-grid size-4 place-items-center rounded-full border border-current/35 opacity-75 transition hover:bg-on-main/15 hover:opacity-100 disabled:opacity-40"
+            >
+              <IconPlus className="size-2.5" />
+            </button>
+          </Chip>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Keywords({
+  jobId,
+  details,
+  onJobUpdated,
+}: {
+  jobId: number;
+  details: AnalysisDetails;
+  onJobUpdated: (updated: JobDetail) => void;
+}) {
+  const toast = useToast();
+  const [busyTerm, setBusyTerm] = useState<string | null>(null);
   const { matched, missing } = details.keywords;
+
+  async function promote(term: string) {
+    setBusyTerm(term);
+    try {
+      const name = formatSkillName(term);
+      await createSkill({ name, category: "Outros", aliases: [term], source: "discovered" });
+      onJobUpdated(await analyzeJob(jobId));
+      toast("success", `"${name}" adicionada ao catálogo e vaga reanalisada.`);
+    } catch (err) {
+      toast("error", errorMessage(err));
+    } finally {
+      setBusyTerm(null);
+    }
+  }
+
   return (
     <Card title="Palavras-chave" aside={`${matched.length} de ${matched.length + missing.length}`}>
       <div className="space-y-5">
         <ChipGroup title="Faltando">
-          <ChipList tone="missing" items={missing} empty="Nenhuma faltando." />
+          <PromotableKeywords
+            tone="missing"
+            items={missing}
+            empty="Nenhuma faltando."
+            busyTerm={busyTerm}
+            onPromote={promote}
+          />
         </ChipGroup>
         <ChipGroup title="Encontradas">
-          <ChipList tone="match" items={matched} empty="Nenhuma encontrada." />
+          <PromotableKeywords
+            tone="match"
+            items={matched}
+            empty="Nenhuma encontrada."
+            busyTerm={busyTerm}
+            onPromote={promote}
+          />
         </ChipGroup>
+        {matched.length + missing.length > 0 && (
+          <p className="text-xs font-light text-medium">
+            Clique em <strong className="font-semibold text-on-main">+</strong> em qualquer termo técnico para
+            adicioná-lo ao catálogo de habilidades e recalcular esta vaga na hora.
+          </p>
+        )}
       </div>
     </Card>
   );

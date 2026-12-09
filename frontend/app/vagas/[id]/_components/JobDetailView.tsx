@@ -134,6 +134,7 @@ function JobDetailContent({ detail, onChange }: JobDetailContentProps) {
             jobId={job.id}
             analysis={selected}
             onAnalysisUpdated={handleAnalysisUpdated}
+            onJobUpdated={onChange}
           />
         </div>
       )}

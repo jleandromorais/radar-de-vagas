@@ -10,7 +10,8 @@ def utcnow() -> datetime:
 
 ApplicationStatus = Literal["enviado", "em_analise", "entrevista", "oferta", "recusado", "sem_resposta"]
 APPLICATION_STATUSES: tuple[str, ...] = ApplicationStatus.__args__
-SearchSource = Literal["linkedin", "vagas", "catho", "programathor", "remotive", "remoteok"]
+SearchSource = Literal["linkedin", "gupy", "vagas", "catho", "programathor", "remotive", "remoteok"]
+WorkMode = Literal["todos", "presencial", "remoto"]  # todos = presencial/híbrido + remoto
 
 
 # ---------- Tabelas ----------
@@ -62,6 +63,48 @@ class Application(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
+class SkillEntry(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(unique=True, index=True)
+    category: str = "Outros"
+    aliases: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    source: str = "seed"  # seed | manual | discovered | ai
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class DismissedTerm(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    term: str = Field(unique=True, index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class DismissedJob(SQLModel, table=True):
+    """Vaga descartada: não volta nas próximas buscas (pelo link ou por cargo + empresa)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    url: str | None = Field(default=None, index=True)
+    key: str = Field(index=True)
+    title: str
+    company: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class SavedSearch(SQLModel, table=True):
+    """Busca que o usuário repete sempre ("python jr · Recife · 7 dias")."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    term: str
+    location: str = ""
+    period: str = "7d"
+    work_mode: str = "todos"
+    limit: int = 10
+    sources: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    exclude: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    created_at: datetime = Field(default_factory=utcnow)
+    last_run_at: datetime | None = None
+
+
 # ---------- Schemas de entrada e saída ----------
 
 class ResumeText(SQLModel):
@@ -90,9 +133,15 @@ class JobSearch(SQLModel):
     term: str = Field(min_length=2)
     location: str = ""
     period: Literal["24h", "7d", "30d"] = "7d"
-    remote: bool = False
+    work_mode: WorkMode = "todos"
+    remote: bool = False  # legado: equivale a work_mode="remoto"
     limit: int = Field(default=15, ge=1, le=100)
     sources: list[SearchSource] = Field(default_factory=lambda: ["linkedin"], min_length=1)
+    exclude: list[str] = Field(default_factory=list)  # palavras que descartam a vaga pelo título
+
+    @property
+    def mode(self) -> WorkMode:
+        return "remoto" if self.remote else self.work_mode
 
 
 class JobImportUrl(SQLModel):
@@ -140,6 +189,31 @@ class JobSearchResult(SQLModel):
     jobs: list[JobListItem]
     by_source: dict[str, int] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
+    new_ids: list[int] = Field(default_factory=list)  # vagas que entraram agora (ainda não vistas)
+    skipped: int = 0  # descartadas antes, repetidas entre portais ou com palavra excluída
+
+
+class SavedSearchCreate(JobSearch):
+    name: str | None = None
+
+
+class SavedSearchRead(SQLModel):
+    id: int
+    name: str
+    term: str
+    location: str
+    period: str
+    work_mode: str
+    limit: int
+    sources: list[str]
+    exclude: list[str]
+    created_at: datetime
+    last_run_at: datetime | None
+
+
+class SavedSearchRunAll(SQLModel):
+    searches: int
+    result: JobSearchResult
 
 
 class ApplicationCreate(SQLModel):
@@ -217,3 +291,46 @@ class DashboardData(SQLModel):
     by_resume: list[ResumeUsage]
     top_missing_skills: list[MissingSkill]
     best_unapplied_jobs: list[JobListItem]
+
+
+# ---------- Catálogo dinâmico de habilidades ----------
+
+class SkillCreate(SQLModel):
+    name: str = Field(min_length=1, max_length=80)
+    category: str = "Outros"
+    aliases: list[str] = Field(default_factory=list)
+    source: Literal["manual", "discovered", "ai"] = "manual"
+
+
+class SkillUpdate(SQLModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    category: str | None = None
+    aliases: list[str] | None = None
+
+
+class SkillRead(SQLModel):
+    id: int
+    name: str
+    category: str
+    aliases: list[str]
+    source: str
+    created_at: datetime
+
+
+class SkillSuggestion(SQLModel):
+    term: str
+    suggested_name: str
+    category: str
+    aliases: list[str]
+    jobs_count: int
+    sample_jobs: list[str]
+    source: Literal["ats", "ai"] = "ats"
+
+
+class DismissTermInput(SQLModel):
+    term: str = Field(min_length=1, max_length=100)
+
+
+class ReanalyzeAllResult(SQLModel):
+    jobs_reanalyzed: int
+    resumes_count: int
