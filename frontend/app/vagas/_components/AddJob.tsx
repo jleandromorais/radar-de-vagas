@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/Button";
 import { Field, Input, Select, Textarea } from "@/components/Field";
 import { ErrorMessage } from "@/components/Feedback";
@@ -43,12 +43,25 @@ const SOURCE_OPTIONS: { id: SearchSource; label: string; tag: string }[] = [
   { id: "vagas", label: "Vagas.com", tag: "BR" },
   { id: "catho", label: "Catho", tag: "BR" },
   { id: "programathor", label: "ProgramaThor", tag: "Tech BR" },
+  { id: "github", label: "GitHub Vagas BR", tag: "Tech BR" },
   { id: "remotive", label: "Remotive", tag: "Remoto" },
   { id: "remoteok", label: "RemoteOK", tag: "Remoto" },
+  { id: "arbeitnow", label: "Arbeitnow", tag: "Remoto" },
+  { id: "wwr", label: "We Work Remotely", tag: "Remoto" },
   { id: "linkedin", label: "LinkedIn", tag: "Conta / Público" },
 ];
 
-const DEFAULT_SOURCES: SearchSource[] = ["gupy", "vagas", "catho", "programathor", "remotive", "remoteok"];
+const DEFAULT_SOURCES: SearchSource[] = [
+  "gupy",
+  "vagas",
+  "catho",
+  "programathor",
+  "github",
+  "remotive",
+  "remoteok",
+  "arbeitnow",
+  "wwr",
+];
 
 const WORK_MODES: { id: WorkMode; label: string }[] = [
   { id: "todos", label: "Remoto + presencial" },
@@ -58,8 +71,28 @@ const WORK_MODES: { id: WorkMode; label: string }[] = [
 
 const PASTE_TIP = "Dica: abra a vaga no navegador, copie a descrição e use a aba “Colar descrição”.";
 
+type ManualPrefill = { title?: string; url?: string; description?: string };
+
+function readBookmarkletPrefill(): ManualPrefill | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("tab") !== "colar") return null;
+  const title = params.get("title") ?? "";
+  const url = params.get("url") ?? "";
+  const description = params.get("desc") ?? "";
+  return { title, url, description };
+}
+
 export function AddJob({ onAdded }: { onAdded: (result: JobSearchResult) => void }) {
-  const [mode, setMode] = useState<Mode>("search");
+  const [prefill] = useState<ManualPrefill | null>(() => readBookmarkletPrefill());
+  const [mode, setMode] = useState<Mode>(() => (prefill ? "colar" : "search"));
+
+  useEffect(() => {
+    if (prefill) {
+      window.history.replaceState({}, "", "/vagas");
+    }
+  }, [prefill]);
+
   return (
     <Tabs<Mode>
       label="Como adicionar vagas"
@@ -68,7 +101,7 @@ export function AddJob({ onAdded }: { onAdded: (result: JobSearchResult) => void
       items={[
         { key: "search", label: "Buscar em portais", content: <SearchForm onAdded={onAdded} /> },
         { key: "link", label: "Importar link", content: <ImportForm /> },
-        { key: "colar", label: "Colar descrição", content: <ManualForm /> },
+        { key: "colar", label: "Colar descrição", content: <ManualForm prefill={prefill} /> },
       ]}
     />
   );
@@ -398,12 +431,74 @@ function ImportForm() {
   );
 }
 
-function ManualForm() {
-  const [title, setTitle] = useState("");
+function buildBookmarklet(origin: string): string {
+  const script =
+    `(()=>{const r=document.querySelector('main,article,[role="main"]')||document.body;` +
+    `const t=(document.querySelector('h1')?.innerText||document.title||'').trim().slice(0,140);` +
+    `const d=(r?.innerText||'').replace(/\\s+\\n/g,'\\n').trim().slice(0,3500);` +
+    `const q=new URLSearchParams({tab:'colar',title:t,url:location.href,desc:d});` +
+    `window.open('${origin}/vagas?'+q.toString(),'_blank');})();`;
+  return `javascript:${encodeURIComponent(script)}`;
+}
+
+function ChromeBookmarklet() {
+  const toast = useToast();
+  const linkRef = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    if (linkRef.current) {
+      linkRef.current.setAttribute("href", buildBookmarklet(window.location.origin));
+    }
+  }, []);
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(buildBookmarklet(window.location.origin));
+      toast("success", "Código do bookmarklet copiado! Crie um favorito no Chrome e cole no campo URL.");
+    } catch {
+      toast("error", "Não foi possível copiar automaticamente.");
+    }
+  }
+
+  return (
+    <div className="space-y-2.5 rounded-xl border-[1.5px] border-border bg-low-alpha p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
+            Atalho 1 clique para Chrome (Indeed, Glassdoor, Workday…)
+          </p>
+          <p className="text-xs font-light text-medium">
+            Arraste o botão ao lado para a barra de favoritos. Ao clicar nele em qualquer site de vaga, ele já abre esta
+            aba preenchida.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            ref={linkRef}
+            href="#bookmarklet"
+            onClick={(e) => {
+              e.preventDefault();
+              toast("success", "Arraste este botão para a barra de favoritos do Chrome.");
+            }}
+            className="inline-flex h-9 cursor-grab items-center gap-1.5 rounded-lg border-[1.5px] border-primary/60 bg-primary/15 px-3 text-xs font-semibold text-on-main transition hover:bg-primary/25"
+          >
+            + Enviar para JobPilot
+          </a>
+          <Button type="button" onClick={copyCode}>
+            Copiar código
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ManualForm({ prefill }: { prefill: ManualPrefill | null }) {
+  const [title, setTitle] = useState(prefill?.title ?? "");
   const [company, setCompany] = useState("");
   const [location, setLocation] = useState("");
-  const [url, setUrl] = useState("");
-  const [description, setDescription] = useState("");
+  const [url, setUrl] = useState(prefill?.url ?? "");
+  const [description, setDescription] = useState(prefill?.description ?? "");
   const { busy, error, create } = useCreateJob();
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -420,34 +515,37 @@ function ManualForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-        <Field label="Cargo" required>
-          <Input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Analista de BI" />
-        </Field>
-        <Field label="Empresa">
-          <Input value={company} onChange={(e) => setCompany(e.target.value)} />
-        </Field>
-        <Field label="Local">
-          <Input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Remoto" />
-        </Field>
-        <Field label="Link (opcional)">
-          <Input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://..." />
-        </Field>
-        <Field label="Descrição da vaga" required className="sm:col-span-2">
-          <Textarea
-            required
-            rows={10}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Cole aqui a descrição completa: responsabilidades, requisitos, diferenciais…"
-          />
-        </Field>
-      </fieldset>
-      <Button type="submit" variant="primary" icon={<IconPlus />} busy={busy}>
-        {busy ? "Analisando" : "Salvar e analisar"}
-      </Button>
-      {error !== null && <JobError error={error} />}
-    </form>
+    <div className="space-y-5">
+      <ChromeBookmarklet />
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+          <Field label="Cargo" required>
+            <Input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Analista de BI" />
+          </Field>
+          <Field label="Empresa">
+            <Input value={company} onChange={(e) => setCompany(e.target.value)} />
+          </Field>
+          <Field label="Local">
+            <Input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Remoto" />
+          </Field>
+          <Field label="Link (opcional)">
+            <Input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://..." />
+          </Field>
+          <Field label="Descrição da vaga" required className="sm:col-span-2">
+            <Textarea
+              required
+              rows={10}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Cole aqui a descrição completa: responsabilidades, requisitos, diferenciais…"
+            />
+          </Field>
+        </fieldset>
+        <Button type="submit" variant="primary" icon={<IconPlus />} busy={busy}>
+          {busy ? "Analisando" : "Salvar e analisar"}
+        </Button>
+        {error !== null && <JobError error={error} />}
+      </form>
+    </div>
   );
 }

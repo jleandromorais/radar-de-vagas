@@ -1,8 +1,8 @@
 import pytest
 
+from app.api.deps import get_linkedin_client
+from app.integrations.jobs.linkedin import LinkedInBlocked, LinkedInJob
 from app.main import app
-from app.routers.jobs import get_linkedin_client
-from app.services.linkedin import LinkedInBlocked, LinkedInJob
 from tests.conftest import JOB_BI, RESUME_BI
 
 

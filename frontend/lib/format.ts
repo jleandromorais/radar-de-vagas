@@ -33,8 +33,11 @@ export const SOURCE_LABELS: Record<JobSource, string> = {
   vagas: "Vagas.com",
   catho: "Catho",
   programathor: "ProgramaThor",
+  github: "GitHub Vagas BR",
   remotive: "Remotive",
   remoteok: "RemoteOK",
+  arbeitnow: "Arbeitnow",
+  wwr: "We Work Remotely",
 };
 
 export const COMPONENT_LABELS: Record<ComponentKey, string> = {

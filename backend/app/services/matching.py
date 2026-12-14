@@ -1,8 +1,8 @@
 """Liga o motor ATS ao banco: analisa vagas x currículos e grava o resultado."""
 from sqlmodel import Session, delete, select
 
+from app.domain.ats import analyze
 from app.models import Analysis, Job, Resume
-from app.services.ats import analyze
 from app.services.skill_catalog import load_skill_catalog
 
 

@@ -29,6 +29,7 @@ export function JobCard({ job, compact = false, isNew = false, actions }: JobCar
         </Link>
         {place && <p className="truncate text-sm text-on-main/70">{place}</p>}
         <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-medium">
+          {job.favorite && <Chip tone="primary">★ Favorita</Chip>}
           {isNew && <Chip tone="match">Nova</Chip>}
           {!compact && <Chip>{SOURCE_LABELS[job.source]}</Chip>}
           {!compact && job.posted_at && <span>Publicada: {job.posted_at}</span>}

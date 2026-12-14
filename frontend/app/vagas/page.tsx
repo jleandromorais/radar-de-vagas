@@ -42,6 +42,7 @@ export default function JobsPage() {
   const [sourceFilter, setSourceFilter] = useState<JobSource | "all">("all");
   const [sortKey, setSortKey] = useState<SortKey>("score");
   const [hideApplied, setHideApplied] = useState(true);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   // IDs das vagas da última busca; null = mostrar todas as vagas salvas.
   const [searchIds, setSearchIds] = useState<Set<number> | null>(null);
   const [newIds, setNewIds] = useState<Set<number>>(new Set());
@@ -59,10 +60,11 @@ export default function JobsPage() {
           (job) =>
             (!searchIds || searchIds.has(job.id)) &&
             !(hideApplied && job.applied) &&
+            (!onlyFavorites || job.favorite) &&
             matches(job, query, minScore, sourceFilter),
         )
         .sort(SORTERS[sortKey]),
-    [jobs, searchIds, hideApplied, query, minScore, sourceFilter, sortKey],
+    [jobs, searchIds, hideApplied, onlyFavorites, query, minScore, sourceFilter, sortKey],
   );
 
   return (
@@ -70,7 +72,7 @@ export default function JobsPage() {
       <PageHeader
         eyebrow="Vagas"
         title={["Vagas e sua", "compatibilidade"]}
-        description="Busque em vários portais (Gupy, Vagas.com, Catho, ProgramaThor, Remotive, RemoteOK e LinkedIn), importe um link ou cole a descrição."
+        description="Busque em paralelo em 10 portais (Gupy, Vagas.com, Catho, ProgramaThor, GitHub Vagas BR, Remotive, RemoteOK, Arbeitnow, We Work Remotely e LinkedIn), importe um link ou cole a descrição."
       />
       <Card title="Adicionar vagas" tone="glow" className="mb-12">
         <AddJob onAdded={showSearchResult} />
@@ -127,11 +129,18 @@ export default function JobsPage() {
             </Field>
           </div>
         </div>
-        <Checkbox
-          label="Ocultar vagas em que já me candidatei"
-          checked={hideApplied}
-          onChange={(e) => setHideApplied(e.target.checked)}
-        />
+        <div className="flex flex-wrap items-center gap-6">
+          <Checkbox
+            label="Ocultar vagas em que já me candidatei"
+            checked={hideApplied}
+            onChange={(e) => setHideApplied(e.target.checked)}
+          />
+          <Checkbox
+            label="Mostrar só favoritas"
+            checked={onlyFavorites}
+            onChange={(e) => setOnlyFavorites(e.target.checked)}
+          />
+        </div>
 
         {loading && !jobs && <Loader />}
         {error && <ErrorMessage message={error} onRetry={reload} />}

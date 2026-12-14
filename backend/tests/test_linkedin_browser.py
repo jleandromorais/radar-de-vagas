@@ -1,15 +1,15 @@
 import pytest
 
-from app.main import app
-from app.routers.jobs import get_linkedin_client
-from app.services.linkedin import LinkedInError
-from app.services.linkedin_browser import (
+from app.api.deps import get_linkedin_client
+from app.integrations.jobs.linkedin import LinkedInError
+from app.integrations.jobs.linkedin_browser import (
     LinkedInLoginRequired,
     has_session_cookie,
     parse_job_ids,
     parse_logged_posting,
     search_url,
 )
+from app.main import app
 
 SEARCH_HTML = """
 <ul>

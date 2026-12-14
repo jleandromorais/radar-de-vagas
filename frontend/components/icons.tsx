@@ -132,3 +132,12 @@ export const IconTag = (props: IconProps) => (
     <circle cx="7" cy="7" r="1.2" fill="currentColor" stroke="none" />
   </Icon>
 );
+
+export const IconStar = ({ filled = false, ...props }: IconProps & { filled?: boolean }) => (
+  <Icon {...props}>
+    <path
+      d="m12 2.5 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"
+      fill={filled ? "currentColor" : "none"}
+    />
+  </Icon>
+);

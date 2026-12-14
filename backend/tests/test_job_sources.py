@@ -1,9 +1,8 @@
 import json
 from datetime import date
 
-from app.main import app
-from app.routers.jobs import get_multi_source_client
-from app.services.job_sources import (
+from app.api.deps import get_multi_source_client
+from app.integrations.jobs.sources import (
     ExternalJob,
     JobSourceError,
     _matches_location,
@@ -17,6 +16,7 @@ from app.services.job_sources import (
     parse_remotive_jobs,
     parse_vagas_links,
 )
+from app.main import app
 from tests.conftest import JOB_BI, RESUME_BI
 
 _JSONLD_DATA = {
@@ -242,7 +242,7 @@ def test_busca_envia_modalidade_para_os_portais(client):
 
 
 def test_gupy_converte_vagas_e_aplica_filtros():
-    from app.services.job_sources import gupy_queries, parse_gupy_jobs
+    from app.integrations.jobs.sources import gupy_queries, parse_gupy_jobs
 
     payload = {
         "data": [

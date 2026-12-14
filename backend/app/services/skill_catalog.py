@@ -9,8 +9,9 @@ from typing import Any, Protocol
 from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session, select
 
-from app.models import Analysis, DismissedTerm, Job, SkillCreate, SkillEntry, SkillSuggestion, SkillUpdate
-from app.services.ai_review import (
+from app.core.errors import ConflictError, InvalidInputError, NotFoundError
+from app.domain.ats import SKILLS, contains_term, normalize
+from app.integrations.ai import (
     DEFAULT_GEMINI_MODEL,
     DEFAULT_PROVIDER,
     REQUEST_TIMEOUT_SECONDS,
@@ -18,8 +19,8 @@ from app.services.ai_review import (
     AIReviewNotConfigured,
     call_gemini_json,
 )
-from app.services.ats import contains_term, normalize
-from app.services.skills import SKILLS
+from app.models import Analysis, DismissedTerm, Job, SkillEntry
+from app.schemas import SkillCreate, SkillSuggestion, SkillUpdate
 
 SKILL_CATEGORIES: tuple[str, ...] = (*SKILLS.keys(), "Outros")
 MAX_AI_JOBS = 12
@@ -224,9 +225,9 @@ def create_skill(session: Session, body: SkillCreate) -> SkillEntry:
     ensure_skills_seeded(session)
     name = body.name.strip()
     if not name:
-        raise ValueError("Informe o nome da habilidade.")
+        raise InvalidInputError("Informe o nome da habilidade.")
     if _find_duplicate(session, name):
-        raise FileExistsError(f'A habilidade "{name}" já está cadastrada no catálogo.')
+        raise ConflictError(f'A habilidade "{name}" já está cadastrada no catálogo.')
 
     aliases = clean_aliases(name, body.aliases)
     entry = SkillEntry(
@@ -250,14 +251,14 @@ def update_skill(session: Session, skill_id: int, body: SkillUpdate) -> SkillEnt
     ensure_skills_seeded(session)
     entry = session.get(SkillEntry, skill_id)
     if entry is None:
-        raise LookupError("Habilidade não encontrada.")
+        raise NotFoundError("Habilidade não encontrada.")
 
     if body.name is not None:
         new_name = body.name.strip()
         if not new_name:
-            raise ValueError("O nome da habilidade não pode ficar vazio.")
+            raise InvalidInputError("O nome da habilidade não pode ficar vazio.")
         if _find_duplicate(session, new_name, exclude_id=skill_id):
-            raise FileExistsError(f'Já existe outra habilidade chamada "{new_name}".')
+            raise ConflictError(f'Já existe outra habilidade chamada "{new_name}".')
         entry.name = new_name
 
     if body.category is not None:
@@ -278,7 +279,7 @@ def delete_skill(session: Session, skill_id: int) -> None:
     ensure_skills_seeded(session)
     entry = session.get(SkillEntry, skill_id)
     if entry is None:
-        raise LookupError("Habilidade não encontrada.")
+        raise NotFoundError("Habilidade não encontrada.")
     session.delete(entry)
     session.commit()
 
@@ -286,7 +287,7 @@ def delete_skill(session: Session, skill_id: int) -> None:
 def dismiss_term(session: Session, term: str) -> None:
     norm = normalize(term)
     if not norm:
-        raise ValueError("Termo inválido.")
+        raise InvalidInputError("Termo inválido.")
     existing = session.exec(select(DismissedTerm).where(DismissedTerm.term == norm)).first()
     if existing is None:
         session.add(DismissedTerm(term=norm))

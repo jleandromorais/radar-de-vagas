@@ -1,14 +1,12 @@
-import os
 from contextlib import asynccontextmanager
 
-from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-load_dotenv(override=True)
-
-from app.database import init_db  # noqa: E402
-from app.routers import applications, dashboard, jobs, linkedin, resumes, searches, skills  # noqa: E402
+from app.api.error_handlers import register_error_handlers
+from app.api.routes import applications, dashboard, jobs, linkedin, resumes, searches, skills
+from app.core.config import settings
+from app.core.database import init_db
 
 
 @asynccontextmanager
@@ -17,30 +15,37 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(
-    title="Automação Currículo",
-    description="Busca de vagas, ATS próprio, compatibilidade currículo x vaga e controle de candidaturas.",
-    version="0.1.0",
-    lifespan=lifespan,
-)
+def create_app() -> FastAPI:
+    application = FastAPI(
+        title="Automação Currículo",
+        description="Busca de vagas, ATS próprio, compatibilidade currículo x vaga e controle de candidaturas.",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")],
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["Content-Disposition"],
-)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=[settings.frontend_origin],
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["Content-Disposition"],
+    )
 
-app.include_router(resumes.router)
-app.include_router(jobs.router)
-app.include_router(applications.router)
-app.include_router(dashboard.router)
-app.include_router(linkedin.router)
-app.include_router(skills.router)
-app.include_router(searches.router)
+    register_error_handlers(application)
+
+    application.include_router(resumes.router)
+    application.include_router(jobs.router)
+    application.include_router(applications.router)
+    application.include_router(dashboard.router)
+    application.include_router(linkedin.router)
+    application.include_router(skills.router)
+    application.include_router(searches.router)
+
+    @application.get("/health", tags=["Sistema"])
+    def health():
+        return {"status": "ok"}
+
+    return application
 
 
-@app.get("/health", tags=["Sistema"])
-def health():
-    return {"status": "ok"}
+app = create_app()

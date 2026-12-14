@@ -1,6 +1,6 @@
+from app.api.deps import get_multi_source_client
+from app.integrations.jobs.sources import ExternalJob, JobSourceError
 from app.main import app
-from app.routers.jobs import get_multi_source_client
-from app.services.job_sources import ExternalJob, JobSourceError
 from app.services.triage import clean_terms, job_key, title_excluded
 from tests.conftest import JOB_BI, RESUME_BI
 

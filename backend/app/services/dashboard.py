@@ -4,21 +4,13 @@ from datetime import date, timedelta
 
 from sqlmodel import Session, select
 
-from app.models import (
-    APPLICATION_STATUSES,
-    Analysis,
-    Application,
-    CountItem,
-    DashboardData,
-    Job,
-    MissingSkill,
-    Resume,
-    ResumeUsage,
-)
-from app.services.queries import applied_job_ids, job_list_item, resume_names
+from app.domain.application_status import APPLICATION_STATUSES, INTERVIEW_STATUSES, RESPONDED_STATUSES
+from app.models import Analysis, Application, Job, Resume
+from app.repositories import applied_job_ids, job_list_item, resume_names
+from app.schemas import CountItem, DashboardData, MissingSkill, ResumeUsage
 
-RESPONDED = {"entrevista", "oferta", "recusado"}  # a empresa deu retorno
-INTERVIEWED = {"entrevista", "oferta"}
+RESPONDED = RESPONDED_STATUSES
+INTERVIEWED = INTERVIEW_STATUSES
 MONTHS_SHOWN = 6
 TOP_SKILLS = 8
 TOP_JOBS = 5

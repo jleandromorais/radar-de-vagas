@@ -1,6 +1,6 @@
 import pytest
 
-from app.services.linkedin import (
+from app.integrations.jobs.linkedin import (
     LinkedInBlocked,
     LinkedInClient,
     LinkedInError,

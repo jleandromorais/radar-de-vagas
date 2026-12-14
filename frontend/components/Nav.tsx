@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { ButtonLink } from "@/components/Button";
 import { IconBriefcase, IconDashboard, IconFile, IconSend, IconTag } from "@/components/icons";
+import { LogoMark } from "@/components/Logo";
 import { useScrolled } from "@/lib/useScrolled";
 
 type NavItem = { href: string; label: string; icon: ReactNode };
@@ -64,9 +65,12 @@ export function Nav() {
       >
         <Link
           href="/"
-          className="font-display text-xl uppercase leading-none tracking-wider transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-on-main sm:text-2xl"
+          className="group flex items-center gap-2.5 font-display text-xl uppercase leading-none tracking-wider transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-on-main sm:text-2xl"
         >
-          Job<span className="text-primary">Pilot</span>
+          <LogoMark className="size-8 transition-transform duration-300 ease-reveal group-hover:scale-105" />
+          <span>
+            Job<span className="text-primary">Pilot</span>
+          </span>
         </Link>
         {/* usePathname precisa de Suspense em rotas dinâmicas (cacheComponents) */}
         <Suspense fallback={<NavLinks pathname={null} />}>

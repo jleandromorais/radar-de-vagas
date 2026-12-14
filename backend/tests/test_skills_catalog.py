@@ -1,5 +1,5 @@
+from app.api.deps import get_discoverer
 from app.main import app
-from app.routers.skills import get_discoverer
 from app.services.skill_catalog import DiscoveredSkillItem
 
 

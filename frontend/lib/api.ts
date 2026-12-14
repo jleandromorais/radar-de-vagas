@@ -21,7 +21,17 @@ export type Resume = {
   created_at: string;
 };
 
-export type SearchSource = "linkedin" | "gupy" | "vagas" | "catho" | "programathor" | "remotive" | "remoteok";
+export type SearchSource =
+  | "linkedin"
+  | "gupy"
+  | "vagas"
+  | "catho"
+  | "programathor"
+  | "github"
+  | "remotive"
+  | "remoteok"
+  | "arbeitnow"
+  | "wwr";
 export type JobSource = "manual" | "url" | SearchSource;
 
 export type Job = {
@@ -50,6 +60,7 @@ export type JobListItem = {
   best_resume_name: string | null;
   best_score: number | null;
   applied: boolean;
+  favorite: boolean;
   created_at: string;
 };
 
@@ -379,6 +390,9 @@ export const searchJobs = (input: JobSearchInput) =>
 
 export const analyzeJob = (id: number) =>
   request<JobDetail>(`/jobs/${id}/analyze`, { method: "POST" });
+
+export const toggleFavoriteJob = (id: number) =>
+  request<JobListItem>(`/jobs/${id}/favorite`, { method: "POST" });
 
 export const reanalyzeAllJobs = () =>
   request<ReanalyzeAllResult>("/jobs/reanalyze-all", { method: "POST" });

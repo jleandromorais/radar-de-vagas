@@ -1,4 +1,4 @@
-from app.services import ats
+from app.domain.ats import analyzer as ats
 from tests.conftest import JOB_BI, RESUME_BI, RESUME_FRONT
 
 
@@ -43,3 +43,29 @@ def test_vaga_sem_skills_do_dicionario_redistribui_peso():
     r = ats.analyze("Vaga para atendente de loja, atendimento ao cliente e caixa. " * 3, RESUME_BI)
     assert "skills" not in r["weights"]
     assert sum(r["weights"].values()) == 100
+
+
+def test_resultados_com_numeros_em_tempo_pessoas_e_testes():
+    from app.domain.ats import check_format, normalize
+
+    text = (
+        "Reduzi um processo de 3 meses para 20 minutos. Usado por 4 analistas, com 500 testes. "
+        "Tenho 1 ano de experiência."
+    )
+    assert check_format(text, normalize(text))["quantified_results"] == 4  # "1 ano" não é resultado
+
+
+def test_entidades_html_nao_viram_palavras():
+    from app.domain.ats import normalize
+
+    assert normalize("Python&nbsp;e SQL &amp; FastAPI nbsp") == "python e sql & fastapi"
+
+
+def test_similaridade_nao_penaliza_palavras_em_comum():
+    from app.domain.ats import normalize, text_similarity
+
+    job = normalize("Desenvolvedor Python com FastAPI, React e testes automatizados")
+    resume = normalize("Desenvolvedor Python. Criei APIs com FastAPI e telas em React, com testes automatizados")
+    other = normalize("Analista contábil com conciliação bancária e fechamento fiscal")
+    assert text_similarity(job, resume) > 0.4
+    assert text_similarity(job, other) == 0.0

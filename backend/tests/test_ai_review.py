@@ -3,9 +3,8 @@ import json
 import httpx
 import pytest
 
-from app.main import app
-from app.routers.jobs import get_reviewer
-from app.services.ai_review import (
+from app.api.deps import get_reviewer
+from app.integrations.ai.reviewer import (
     AIReviewEdit,
     AIReviewError,
     AIReviewNotConfigured,
@@ -14,6 +13,7 @@ from app.services.ai_review import (
     GeminiReviewer,
     get_ai_reviewer,
 )
+from app.main import app
 
 SAMPLE_RESUME = (
     "Ana Costa\nana@email.com | (81) 99999-0000\n"

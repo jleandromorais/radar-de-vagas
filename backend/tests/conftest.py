@@ -10,7 +10,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_TMP / 'test.db'}"
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
 
-from app.database import engine  # noqa: E402
+from app.core.database import engine  # noqa: E402
 from app.main import app  # noqa: E402
 
 JOB_BI = """Analista de BI Pleno

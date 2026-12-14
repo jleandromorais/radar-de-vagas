@@ -2,10 +2,10 @@ from io import BytesIO
 
 from pypdf import PdfReader
 
+from app.api.deps import get_tailor
+from app.integrations.ai.tailor import ResumeEducation, ResumeExperience, ResumeProject, TailoredResume
+from app.integrations.documents.pdf_builder import render_resume_pdf, safe_pdf_filename
 from app.main import app
-from app.routers.jobs import get_tailor
-from app.services.resume_pdf import render_resume_pdf, safe_pdf_filename
-from app.services.resume_tailor import ResumeEducation, ResumeExperience, ResumeProject, TailoredResume
 
 SAMPLE_TAILORED = TailoredResume(
     full_name="Ana Costa",
