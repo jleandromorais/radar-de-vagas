@@ -1,6 +1,7 @@
 fastapi
 uvicorn[standard]
 sqlmodel
+psycopg[binary]
 python-multipart
 python-dotenv
 pypdf

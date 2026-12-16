@@ -1,0 +1,26 @@
+# Back-end do JobPilot no Render (plano gratuito). O front-end fica na Vercel.
+# Passo a passo completo em DEPLOY.md.
+services:
+  - type: web
+    name: jobpilot-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DATABASE_URL # URL do Postgres do Neon
+        sync: false
+      - key: APP_PASSWORD # senha para entrar no site
+        sync: false
+      - key: FRONTEND_ORIGIN # URL do site na Vercel (pode ter várias, separadas por vírgula)
+        sync: false
+      - key: AI_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen

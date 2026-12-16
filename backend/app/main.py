@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.access import install_access_guard
 from app.api.error_handlers import register_error_handlers
 from app.api.routes import applications, dashboard, jobs, linkedin, resumes, searches, skills
 from app.core.config import settings
@@ -23,9 +24,10 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    install_access_guard(application)
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.frontend_origin],
+        allow_origins=settings.frontend_origins,
         allow_methods=["*"],
         allow_headers=["*"],
         expose_headers=["Content-Disposition"],

@@ -1,5 +1,7 @@
 // Único ponto de contato com a API FastAPI: tipos das respostas e funções de chamada.
 
+import { ACCESS_HEADER, clearAccessKey, getAccessKey, redirectToLogin } from "@/lib/access";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 // ---------- tipos ----------
@@ -289,6 +291,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Código de erro do back-end, quando houver (ex.: "access_required"). */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -313,15 +317,17 @@ function detailToMessage(detail: unknown): string | null {
 
 async function readError(response: Response): Promise<ApiError> {
   let message = `Erro ${response.status} ao falar com a API.`;
+  let code: string | undefined;
   try {
     const body: unknown = await response.json();
-    if (body && typeof body === "object" && "detail" in body) {
-      message = detailToMessage(body.detail) ?? message;
+    if (body && typeof body === "object") {
+      if ("detail" in body) message = detailToMessage(body.detail) ?? message;
+      if ("code" in body && typeof body.code === "string") code = body.code;
     }
   } catch {
     // resposta sem JSON: fica a mensagem genérica
   }
-  return new ApiError(message, response.status);
+  return new ApiError(message, response.status, code);
 }
 
 export function errorMessage(error: unknown): string {
@@ -331,17 +337,43 @@ export function errorMessage(error: unknown): string {
 
 // ---------- requisição base ----------
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** fetch na API com a senha de acesso; 401 de senha leva para a tela de entrada. */
+async function apiFetch(path: string, init: RequestInit = {}, accessKey = getAccessKey()): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (accessKey) headers.set(ACCESS_HEADER, accessKey);
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, init);
+    response = await fetch(`${API_URL}${path}`, { ...init, headers });
   } catch {
     throw new ApiError(
       `Não foi possível conectar à API em ${API_URL}. O back-end está rodando?`,
       0,
     );
   }
-  if (!response.ok) throw await readError(response);
+  if (!response.ok) {
+    const error = await readError(response);
+    if (error.code === "access_required") {
+      clearAccessKey();
+      redirectToLogin();
+    }
+    throw error;
+  }
+  return response;
+}
+
+/** Confere uma senha sem salvá-la. */
+export async function checkAccessKey(key: string): Promise<boolean> {
+  try {
+    await apiFetch("/auth/check", {}, key);
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "access_required") return false;
+    throw error;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await apiFetch(path, init);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
@@ -417,16 +449,7 @@ export async function downloadTailoredPdf(
         body: JSON.stringify({ custom_summary: trimmed }),
       }
     : { method: "POST" };
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}/jobs/${jobId}/tailored-pdf?${params.toString()}`, init);
-  } catch {
-    throw new ApiError(
-      `Não foi possível conectar à API em ${API_URL}. O back-end está rodando?`,
-      0,
-    );
-  }
-  if (!response.ok) throw await readError(response);
+  const response = await apiFetch(`/jobs/${jobId}/tailored-pdf?${params.toString()}`, init);
 
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const match = disposition.match(/filename="([^"]+)"/i);

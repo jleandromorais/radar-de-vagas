@@ -3,6 +3,7 @@ from app.main import app
 
 EXPECTED_ROUTES: dict[str, set[str]] = {
     "/health": {"get"},
+    "/auth/check": {"get"},
     "/resumes": {"get", "post"},
     "/resumes/text": {"post"},
     "/resumes/{resume_id}": {"get", "delete"},
