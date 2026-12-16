@@ -9,6 +9,7 @@ substituir os dados da nuvem pelos do computador). O SQLite local não é altera
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -21,6 +22,14 @@ from app.core.config import DATA_DIR  # noqa: E402
 from app.core.database import build_engine  # noqa: E402
 
 BATCH = 500
+
+
+def _with_utc(row: dict) -> dict:
+    """O SQLite guarda datas sem fuso; o app sempre gravou em UTC, então marca como UTC para o Postgres."""
+    return {
+        key: value.replace(tzinfo=UTC) if isinstance(value, datetime) and value.tzinfo is None else value
+        for key, value in row.items()
+    }
 
 
 def copy(target_url: str, source_path: Path = DATA_DIR / "app.db") -> None:
@@ -45,7 +54,7 @@ def copy(target_url: str, source_path: Path = DATA_DIR / "app.db") -> None:
             source_table = source_meta.tables[table.name]
             columns = [source_table.c[c.name] for c in table.columns if c.name in source_table.c]
             with source.connect() as src:
-                rows = [dict(r._mapping) for r in src.execute(select(*columns))]
+                rows = [_with_utc(dict(r._mapping)) for r in src.execute(select(*columns))]
             for start in range(0, len(rows), BATCH):
                 dst.execute(insert(table), rows[start : start + BATCH])
             print(f"  {table.name}: {len(rows)} linhas")
