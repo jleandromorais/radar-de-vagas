@@ -58,7 +58,8 @@ PAGE_TIMEOUT_MS = 60_000
 PAUSE_RANGE_SECONDS = (2.5, 5.0)
 SCROLL_ROUNDS = 14
 
-Status = Literal["desconectado", "conectando", "conectado"]
+# "indisponivel": sem Chrome nesta máquina (ex.: API na nuvem); a busca usa só as páginas públicas.
+Status = Literal["desconectado", "conectando", "conectado", "indisponivel"]
 
 # Rola a lista de vagas (o LinkedIn carrega os cartões aos poucos)
 SCROLL_JOB_LIST_JS = """
@@ -163,6 +164,14 @@ def find_chrome() -> str:
     raise LinkedInError("Não encontrei o Google Chrome. Instale o Chrome ou informe o caminho em CHROME_PATH no .env.")
 
 
+def chrome_available() -> bool:
+    try:
+        find_chrome()
+    except LinkedInError:
+        return False
+    return True
+
+
 def has_session_cookie(profile_dir: Path) -> bool:
     """O Chrome guarda os nomes dos cookies em claro (só o valor é criptografado)."""
     for relative in COOKIE_DBS:
@@ -222,6 +231,8 @@ class LinkedInSession:
     def status(self) -> Status:
         if self._connecting:
             return "conectando"
+        if not chrome_available():
+            return "indisponivel"
         return "conectado" if CONNECTED_MARK.exists() else "desconectado"
 
     # --- login ---
@@ -230,6 +241,11 @@ class LinkedInSession:
         """Abre o Chrome na tela de login e espera o usuário entrar (em segundo plano)."""
         if self._connecting:
             return
+        if not chrome_available():
+            raise LinkedInError(
+                "Conectar o LinkedIn só funciona com o JobPilot rodando no seu computador, que tem o Chrome. "
+                "Aqui a busca usa as páginas públicas do LinkedIn."
+            )
         self._connecting = True
         self.last_error = None
         threading.Thread(target=self._login_worker, daemon=True).start()

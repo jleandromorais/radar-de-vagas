@@ -487,7 +487,8 @@ export const runAllSavedSearches = () => request<SavedSearchRunAll>("/searches/r
 
 // ---------- conta do LinkedIn ----------
 
-export type LinkedInConnection = "desconectado" | "conectando" | "conectado";
+/** "indisponivel": a API roda sem Chrome (na nuvem); a busca usa só as páginas públicas. */
+export type LinkedInConnection = "desconectado" | "conectando" | "conectado" | "indisponivel";
 
 export type LinkedInStatus = { status: LinkedInConnection; last_error: string | null };
 

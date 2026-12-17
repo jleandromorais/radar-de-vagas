@@ -79,7 +79,19 @@ def test_search_url_com_filtros():
 
 
 def test_status_comeca_desconectado(client):
-    assert client.get("/linkedin/status").json()["status"] in {"desconectado", "conectado"}
+    assert client.get("/linkedin/status").json()["status"] in {"desconectado", "conectado", "indisponivel"}
+
+
+def test_sem_chrome_linkedin_fica_indisponivel(client, monkeypatch, tmp_path):
+    """Na nuvem não há Chrome: o botão some e a busca usa as páginas públicas."""
+    import app.integrations.jobs.linkedin_browser as browser
+
+    monkeypatch.delenv("CHROME_PATH", raising=False)
+    monkeypatch.setattr(browser, "CHROME_PATHS", (tmp_path / "chrome.exe",))
+    assert client.get("/linkedin/status").json()["status"] == "indisponivel"
+    response = client.post("/linkedin/connect")
+    assert response.status_code == 502
+    assert "seu computador" in response.json()["detail"]
 
 
 def test_sessao_expirada_vira_401(client):

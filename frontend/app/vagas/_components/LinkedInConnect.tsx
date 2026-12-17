@@ -24,6 +24,11 @@ const LOOK: Record<LinkedInStatus["status"], { tone: ChipTone; label: string; hi
     label: "Sem conta",
     hint: "Sem login o LinkedIn costuma bloquear a busca (erro 429). Conectar usa a sua conta — use com moderação.",
   },
+  indisponivel: {
+    tone: "neutral",
+    label: "Só público",
+    hint: "Na versão online a busca usa as páginas públicas do LinkedIn, que às vezes bloqueiam (erro 429). Conectar a sua conta só funciona rodando o JobPilot no seu computador.",
+  },
 };
 
 /** Estado da conta do LinkedIn usada na busca, com os botões de conectar e desconectar. */
@@ -56,7 +61,7 @@ export function LinkedInConnect({ resource }: { resource: Resource<LinkedInStatu
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-low-alpha px-4 py-3">
       <Chip tone={look.tone}>{look.label}</Chip>
       <p className="min-w-60 flex-1 text-sm text-medium">{look.hint}</p>
-      {data.status === "conectado" ? (
+      {data.status === "indisponivel" ? null : data.status === "conectado" ? (
         <Button onClick={() => run(disconnectLinkedIn)}>Desconectar</Button>
       ) : (
         <Button variant="primary" busy={waiting} onClick={() => run(connectLinkedIn)}>
